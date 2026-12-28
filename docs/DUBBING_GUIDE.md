@@ -164,7 +164,8 @@ Export builds the mix, writes subtitles and muxes the result:
 ## What was verified on the dev machine
 
 An 8.17 s MP4 (640×360, h264 + AAC, one English speaker) was processed through
-the API with faster-whisper `small` and Piper English:
+the API with faster-whisper `small` and Piper English (and again with VoxCPM2,
+see below):
 
 - import 4.35 s, extract 2.26 s, preview frame 25 KB;
 - transcription 29.9 s → 3 segments, language `en` (probability 1.0);
@@ -175,13 +176,25 @@ the API with faster-whisper `small` and Piper English:
 - mix 3.33 s, subtitles 246 characters, export 7.31 s → 371 KB MP4, 8.08 s,
   streams: h264 video, AAC 48 kHz mono audio, mov_text subtitle track.
 
+The same MP4 with VoxCPM2 (`voxcpm2`, CUDA) as the generation model and the
+same 8.17 s voice profile:
+
+- VoxCPM2 load 134.8 s; transcription 28.9 s → 3 segments; diarization 1.79 s
+  (single-speaker fallback); voice profile imported in 6.37 s;
+- generation 66.9 s for all 3 segments, 0 errors, `voice_applied: true` on every
+  segment; drift −0.228 s, −0.367 s, −0.044 s with `auto_fit: false` (segment 2
+  is outside the 0.25 s sync threshold);
+- mix 0.75 s, subtitles 246 characters, export 1.25 s → 380,586-byte MP4,
+  8.08 s, streams: h264 video, AAC 48 kHz mono audio, mov_text subtitle track;
+  total run 250.8 s. The clone similarity was not judged by ear.
+
 ## Limits in this build
 
 - Diarization (pyannote.audio), Argos translation and local LLM translation were
   not tested on the dev machine because those tools are not installed. The
   adapters and error paths are covered by tests with missing tools.
-- VoxCPM2 can be used for dubbing generation, but dubbing with VoxCPM2 was not
-  run end to end (VoxCPM2 was verified separately through the generation API).
+- Dubbing with VoxCPM2 was verified for timing, drift and export; the cloned
+  voice similarity and audio quality were not judged by ear.
 - No stem separation (Demucs).
 - No lip sync.
 - The desktop Dubbing Studio uses the same API; the end-to-end test used the

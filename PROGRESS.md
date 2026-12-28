@@ -123,9 +123,13 @@ workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
     voice and record `voice_applied: false` and `voice_note` in the segment
     timing meta;
   - video exports register as assets through FFprobe instead of WAV decoding.
+- Verified by hand with VoxCPM2 as the generation model on the same 8.17 s
+  MP4: load 134.8 s, transcription 28.9 s, generation 66.9 s for 3 segments
+  (drift −0.228 / −0.367 / −0.044 s, `voice_applied: true`), mix 0.75 s, export
+  1.25 s → 380,586-byte MP4, 8.08 s. Cloned voice similarity was not judged by
+  ear.
 - Not verified: pyannote diarization (not installed), Argos and local LLM
-  translation (not tested; translation was manual), dubbing generation with
-  VoxCPM2.
+  translation (not tested; translation was manual).
 - Not implemented: stem separation (Demucs), lip sync.
 
 ## Phase 8 — Voice training: dataset tools only
@@ -160,6 +164,8 @@ workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
 | Dubbing e2e: diarize | 1.98 s; single-speaker fallback | 2026-12-29 |
 | Dubbing e2e: generate (Piper, 3 segments) | 47.87 s; drift +0.346 / −0.456 / +0.023 s; `voice_applied: false` | 2026-12-29 |
 | Dubbing e2e: mix / subtitles / export | 3.33 s / 246 chars / 7.31 s → 371,111 bytes, 8.08 s MP4 (h264 + AAC 48 kHz mono + mov_text) | 2026-12-29 |
+| Dubbing e2e with VoxCPM2: load / transcribe / generate | 134.8 s / 28.9 s / 66.9 s (3 segments; drift −0.228 / −0.367 / −0.044 s; `voice_applied: true`) | 2026-12-29 |
+| Dubbing e2e with VoxCPM2: mix / export | 0.75 s / 1.25 s → 380,586 bytes, 8.08 s MP4 (h264 + AAC 48 kHz mono + mov_text); total 250.8 s | 2026-12-29 |
 | `pytest -q` | 32 passed in 118.40 s | 2026-12-29 |
 | `scripts/smoke_test.py --no-download` | Piper load 2.87 s; 2.935 s audio; 48 kHz WAV; RTF 0.31; −17.3 LUFS | 2026-12-29 (local time) |
 | `flutter analyze` | 0 errors, 0 warnings, 42 info-level lints (exit code 1 because of the info lints) | 2026-12-28 |
