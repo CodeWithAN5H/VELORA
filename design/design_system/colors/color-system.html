@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>VELORA — Color System</title>
+  <link rel="stylesheet" href="../velora_theme.css">
+  <style>
+    .doc-shell { max-width: 1180px; margin: 0 auto; padding: 36px 28px 80px; }
+    .doc-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding-bottom: 24px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 32px; flex-wrap: wrap; }
+    .doc-title { margin: 6px 0 4px; font-size: 28px; font-weight: 600; letter-spacing: -0.025em; }
+    .doc-sub { margin: 0; color: var(--text-secondary); max-width: 640px; }
+    .section { margin-top: 36px; }
+    .section h2 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+    .section > p { margin: 0 0 16px; color: var(--text-secondary); font-size: 13px; }
+    .swatch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+    .swatch { border-radius: var(--r-lg); overflow: hidden; background: var(--bg-panel); border: 1px solid var(--border-subtle); cursor: pointer; text-align: left; padding: 0; color: inherit; transition: border-color var(--t-micro) var(--ease-std), transform var(--t-micro) var(--ease-std); }
+    .swatch:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+    .swatch-color { height: 76px; border-bottom: 1px solid var(--border-subtle); display: flex; align-items: flex-end; justify-content: flex-end; padding: 8px; }
+    .swatch-body { padding: 11px 12px; display: flex; flex-direction: column; gap: 3px; }
+    .swatch-name { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+    .swatch-hex { font-family: var(--font-mono); font-size: 11.5px; color: var(--cyan-text); }
+    .swatch-use { font-size: 11.5px; color: var(--text-muted); line-height: 1.4; }
+    .elev-stack { display: flex; gap: 16px; flex-wrap: wrap; align-items: stretch; }
+    .elev-card { flex: 1; min-width: 170px; padding: 20px 16px; border-radius: var(--r-lg); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 8px; justify-content: space-between; align-items: flex-start; }
+    .grad-bar { height: 72px; border-radius: var(--r-lg); background: var(--gradient-brand); display: flex; align-items: center; justify-content: space-between; padding: 0 22px; color: #090a0e; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main class="doc-shell">
+    <header class="doc-header">
+      <div>
+        <div class="overline">VELORA Design System · Color</div>
+        <h1 class="doc-title">Dark Obsidian Color Palette</h1>
+        <p class="doc-sub">Click any swatch to copy its hex value. All text, primary buttons, and interactive boundaries are contrast-verified against WCAG 2.1 AA.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a class="btn btn-secondary btn-sm" href="../../brand/identity_references/brand-sheet.html">Brand</a>
+        <a class="btn btn-secondary btn-sm" href="../typography/typography-system.html">Typography</a>
+        <a class="btn btn-secondary btn-sm" href="../components/component-library.html">Components</a>
+        <a class="btn btn-secondary btn-sm" href="../motion/motion-system.html">Motion</a>
+        <a class="btn btn-primary btn-sm" href="../../prototypes/main_app/index.html">Open Prototype</a>
+      </div>
+    </header>
+
+    <section class="section">
+      <h2>Surface &amp; Depth Hierarchy</h2>
+      <p>Six calm obsidian-graphite tiers convey hierarchy without heavy borders or noisy drop shadows.</p>
+      <div class="elev-stack">
+        <div class="elev-card" style="background:#090A0E;"><span class="badge badge-neutral">L0</span><div><div class="swatch-name">Canvas</div><div class="swatch-hex">#090A0E</div><div class="swatch-use">Window &amp; splash base</div></div></div>
+        <div class="elev-card" style="background:#0D0F15;"><span class="badge badge-neutral">L1</span><div><div class="swatch-name">Sidebar</div><div class="swatch-hex">#0D0F15</div><div class="swatch-use">Navigation rail &amp; bar</div></div></div>
+        <div class="elev-card" style="background:#0B0D12;border-color:rgba(255,255,255,0.09);"><span class="badge badge-neutral">Well</span><div><div class="swatch-name">Recessed</div><div class="swatch-hex">#0B0D12</div><div class="swatch-use">Inputs, waveforms, code</div></div></div>
+        <div class="elev-card" style="background:#12151D;"><span class="badge badge-neutral">L2</span><div><div class="swatch-name">Panel</div><div class="swatch-hex">#12151D</div><div class="swatch-use">Primary workspace</div></div></div>
+        <div class="elev-card" style="background:#171B25;border-color:rgba(255,255,255,0.11);"><span class="badge badge-neutral">L3</span><div><div class="swatch-name">Elevated</div><div class="swatch-hex">#171B25</div><div class="swatch-use">Cards, dialogs, popovers</div></div></div>
+        <div class="elev-card" style="background:#1E2330;border-color:rgba(255,255,255,0.14);"><span class="badge badge-neutral">L4</span><div><div class="swatch-name">Hover</div><div class="swatch-hex">#1E2330</div><div class="swatch-use">Interactive feedback</div></div></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>Brand Accents &amp; Signature Gradient</h2>
+      <p>Notice the deliberate split: luminous <code>#7B6CF6</code> drives logo marks, focus borders, and waveforms, while slightly deeper <code>#6455E3</code> ensures white button text clears <strong>5.32:1</strong> contrast.</p>
+      <div class="grad-bar" style="margin-bottom:14px;">
+        <span>Resonance Gradient · #7B6CF6 → #5B8DEF → #38BDF8</span>
+        <span class="mono" style="font-size:12px;">Use sparingly: logo, progress, active indicator</span>
+      </div>
+      <div class="swatch-grid" id="brandGrid"></div>
+    </section>
+
+    <section class="section">
+      <h2>Text, Borders &amp; Semantic States</h2>
+      <p>Semantic colors are never used alone — always pair them with an icon and clear label for color-vision accessibility.</p>
+      <div class="swatch-grid" id="semanticGrid"></div>
+    </section>
+
+    <section class="section">
+      <h2>Multi-Speaker Identification Palette</h2>
+      <p>Used consistently across Dialogue Studio lines and Dubbing Studio timeline tracks.</p>
+      <div class="swatch-grid" id="speakerGrid"></div>
+    </section>
+
+    <section class="section">
+      <h2>Verified WCAG 2.1 Contrast Audit</h2>
+      <div class="card" style="overflow:hidden;">
+        <table class="data-table">
+          <thead><tr><th>Token Pair</th><th>Foreground</th><th>Background</th><th>Ratio</th><th>Result</th></tr></thead>
+          <tbody>
+            <tr><td>Primary text on Canvas</td><td class="mono">#F1F3F9</td><td class="mono">#090A0E</td><td class="mono">17.83:1</td><td><span class="badge badge-success">&#10003; AAA</span></td></tr>
+            <tr><td>Primary text on Panel</td><td class="mono">#F1F3F9</td><td class="mono">#12151D</td><td class="mono">16.45:1</td><td><span class="badge badge-success">&#10003; AAA</span></td></tr>
+            <tr><td>Secondary text on Panel</td><td class="mono">#A6B0C3</td><td class="mono">#12151D</td><td class="mono">8.36:1</td><td><span class="badge badge-success">&#10003; AAA</span></td></tr>
+            <tr><td>Muted text on Elevated</td><td class="mono">#8792A8</td><td class="mono">#171B25</td><td class="mono">5.50:1</td><td><span class="badge badge-success">&#10003; AA</span></td></tr>
+            <tr><td>White text on Primary Button</td><td class="mono">#FFFFFF</td><td class="mono">#6455E3</td><td class="mono">5.32:1</td><td><span class="badge badge-success">&#10003; AA</span></td></tr>
+            <tr><td>White text on Primary Hover</td><td class="mono">#FFFFFF</td><td class="mono">#5D4EDB</td><td class="mono">5.87:1</td><td><span class="badge badge-success">&#10003; AA</span></td></tr>
+            <tr><td>Accent text on Panel</td><td class="mono">#A599FF</td><td class="mono">#12151D</td><td class="mono">7.40:1+</td><td><span class="badge badge-success">&#10003; AAA</span></td></tr>
+            <tr><td>Success / Warning / Error on Panel</td><td class="mono">Semantic</td><td class="mono">#12151D</td><td class="mono">6.29–9.71:1</td><td><span class="badge badge-success">&#10003; AA+</span></td></tr>
+            <tr><td>Input Border on Panel (non-text)</td><td class="mono">#5A647A</td><td class="mono">#12151D</td><td class="mono">3.08:1</td><td><span class="badge badge-success">&#10003; 1.4.11</span></td></tr>
+            <tr><td>Scrollbar Thumb on Panel (non-text)</td><td class="mono">#5C657D</td><td class="mono">#12151D</td><td class="mono">3.14:1</td><td><span class="badge badge-success">&#10003; 1.4.11</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast-stack" id="toasts" aria-live="polite"></div>
+  <script>
+    const groups = {
+      brandGrid: [
+        { name: 'Electric Indigo', hex: '#7B6CF6', use: 'Logo, waveform peak, focus accent' },
+        { name: 'Primary Solid (Btn)', hex: '#6455E3', use: 'Primary button fill · 5.32:1 white' },
+        { name: 'Primary Hover', hex: '#5D4EDB', use: 'Primary button hover · 5.87:1 white' },
+        { name: 'Accent Text', hex: '#A599FF', use: 'Links & active labels on dark UI' },
+        { name: 'Acoustic Cyan', hex: '#38BDF8', use: 'Playhead, live status, secondary peak' },
+      ],
+      semanticGrid: [
+        { name: 'Text Primary', hex: '#F1F3F9', use: 'Headings & primary content' },
+        { name: 'Text Secondary', hex: '#A6B0C3', use: 'Body copy & controls' },
+        { name: 'Text Muted', hex: '#8792A8', use: 'Metadata, hints, captions' },
+        { name: 'Border Accessible', hex: '#5A647A', use: 'Input & switch outlines (3.08:1)' },
+        { name: 'Success', hex: '#34D399', use: 'Ready, loaded, exported' },
+        { name: 'Warning', hex: '#F5B041', use: 'Low VRAM, model fallback' },
+        { name: 'Error', hex: '#F26D78', use: 'Failures & invalid states' },
+        { name: 'Info', hex: '#60A5FA', use: 'Queued jobs & runtime hints' },
+      ],
+      speakerGrid: [
+        { name: 'Speaker 1 · Host', hex: '#7B6CF6', use: 'Primary narrator / lead voice' },
+        { name: 'Speaker 2 · Guest', hex: '#38BDF8', use: 'Counterpart dialogue track' },
+        { name: 'Speaker 3 · Narrator', hex: '#34D399', use: 'Tertiary character / voiceover' },
+        { name: 'Speaker 4 · Supporting', hex: '#F5B041', use: 'Background or secondary role' },
+        { name: 'Speaker 5 · Cameo', hex: '#E879A6', use: 'Extra character slot' },
+      ],
+    };
+    const toastRoot = document.getElementById('toasts');
+    function showCopy(hex) {
+      navigator.clipboard?.writeText(hex).catch(() => {});
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.innerHTML = `<span style="width:14px;height:14px;border-radius:4px;background:${hex};flex-shrink:0;margin-top:2px;border:1px solid rgba(255,255,255,0.2);"></span><div><div class="toast-title">Copied ${hex}</div><div class="toast-desc">Token value copied to clipboard</div></div>`;
+      toastRoot.appendChild(el);
+      setTimeout(() => el.remove(), 2200);
+    }
+    Object.entries(groups).forEach(([id, items]) => {
+      const root = document.getElementById(id);
+      items.forEach(item => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'swatch';
+        btn.innerHTML = `<div class="swatch-color" style="background:${item.hex};"></div><div class="swatch-body"><div class="swatch-name">${item.name}</div><div class="swatch-hex">${item.hex}</div><div class="swatch-use">${item.use}</div></div>`;
+        btn.addEventListener('click', () => showCopy(item.hex));
+        root.appendChild(btn);
+      });
+    });
+  </script>
+</body>
+</html>

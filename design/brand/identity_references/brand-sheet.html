@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>VELORA — Brand Identity &amp; Logo Sheet</title>
+  <link rel="stylesheet" href="../../design_system/velora_theme.css">
+  <style>
+    .doc-shell { max-width: 1180px; margin: 0 auto; padding: 36px 28px 80px; }
+    .doc-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding-bottom: 24px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 32px; flex-wrap: wrap; }
+    .doc-title { margin: 6px 0 4px; font-size: 28px; font-weight: 600; letter-spacing: -0.025em; }
+    .doc-sub { margin: 0; color: var(--text-secondary); max-width: 620px; }
+    .doc-nav { display: flex; gap: 8px; flex-wrap: wrap; }
+    .section { margin-top: 40px; }
+    .section h2 { margin: 0 0 6px; font-size: 18px; font-weight: 600; letter-spacing: -0.015em; }
+    .section > p { margin: 0 0 18px; color: var(--text-secondary); max-width: 720px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+    .concept-card { padding: 20px; border-radius: var(--r-lg); background: var(--bg-panel); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; gap: 14px; }
+    .concept-card.is-selected { border-color: var(--border-accent); background: linear-gradient(180deg, rgba(123,108,246,0.06), var(--bg-panel) 55%); }
+    .concept-stage { height: 152px; border-radius: var(--r-md); background: var(--bg-recessed); border: 1px solid var(--border-subtle); display: grid; place-items: center; }
+    .variant-box { min-height: 152px; padding: 24px; border-radius: var(--r-lg); border: 1px solid var(--border-subtle); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+    .variant-box.dark { background: #0b0d12; }
+    .variant-box.surface { background: #141822; }
+    .variant-box.light { background: #f3f5fa; border-color: #d6dce8; color: #10131c; }
+    .variant-box.checker { background-image: linear-gradient(45deg, #161a24 25%, transparent 25%), linear-gradient(-45deg, #161a24 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #161a24 75%), linear-gradient(-45deg, transparent 75%, #161a24 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0; background-color: #0e1118; }
+    .variant-label { font-size: 11.5px; font-weight: 500; color: var(--text-muted); }
+    .variant-box.light .variant-label { color: #475267; }
+    .construction { padding: 28px; border-radius: var(--r-lg); background: #0b0d12; border: 1px solid var(--border-subtle); display: grid; place-items: center; position: relative; overflow: hidden; }
+    .construction-grid { width: 280px; height: 280px; position: relative; display: grid; place-items: center; background-image: linear-gradient(rgba(123,108,246,0.12) 1px, transparent 1px), linear-gradient(90deg, rgba(123,108,246,0.12) 1px, transparent 1px); background-size: 28px 28px; border: 1px dashed rgba(56,189,248,0.45); }
+    .construction-safe { width: 224px; height: 224px; border: 1px dashed rgba(52,211,153,0.5); display: grid; place-items: center; position: relative; }
+    .size-strip { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; padding: 24px; background: var(--bg-panel); border: 1px solid var(--border-subtle); border-radius: var(--r-lg); }
+    .size-item { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .taskbar-mock { background: rgba(16,18,26,0.92); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 8px 18px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .taskbar-icons { display: flex; align-items: center; gap: 10px; }
+    .tb-slot { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; background: transparent; position: relative; }
+    .tb-slot.is-active { background: rgba(255,255,255,0.08); }
+    .tb-slot.is-active::after { content: ""; position: absolute; bottom: 2px; width: 16px; height: 3px; border-radius: 99px; background: var(--cyan); }
+    .tb-dummy { width: 24px; height: 24px; border-radius: 6px; background: rgba(255,255,255,0.09); }
+    .rule-card { padding: 16px; border-radius: var(--r-lg); background: var(--bg-panel); border: 1px solid var(--border-subtle); }
+    .rule-card.bad { border-color: rgba(242,109,120,0.28); }
+    .rule-card.good { border-color: rgba(52,211,153,0.28); }
+    .ambient-preview { border-radius: var(--r-xl); overflow: hidden; border: 1px solid var(--border-subtle); position: relative; aspect-ratio: 16/7; display: grid; place-items: center; }
+    .ambient-preview img.bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .ambient-overlay { position: relative; z-index: 2; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  </style>
+</head>
+<body>
+  <main class="doc-shell">
+    <header class="doc-header">
+      <div>
+        <div class="overline">VELORA Design Package · Brand Identity</div>
+        <h1 class="doc-title">Logo Exploration &amp; Visual Identity</h1>
+        <p class="doc-sub">Original vector identity for VELORA — <em>Voice, Reimagined.</em> Constructed around harmonic vocal geometry, dual-frequency resonance, and restraint.</p>
+      </div>
+      <nav class="doc-nav" aria-label="Design docs">
+        <a class="btn btn-secondary btn-sm" href="../../README.md">Index</a>
+        <a class="btn btn-secondary btn-sm" href="../../design_system/colors/color-system.html">Colors</a>
+        <a class="btn btn-secondary btn-sm" href="../../design_system/typography/typography-system.html">Typography</a>
+        <a class="btn btn-secondary btn-sm" href="../../design_system/components/component-library.html">Components</a>
+        <a class="btn btn-secondary btn-sm" href="../../design_system/motion/motion-system.html">Motion</a>
+        <a class="btn btn-primary btn-sm" href="../../prototypes/main_app/index.html">Open Studio Prototype</a>
+      </nav>
+    </header>
+
+    <section class="ambient-preview" aria-label="VELORA brand hero banner">
+      <img class="bg" src="../../assets/backgrounds/velora-ambient-bg.png" alt="">
+      <div class="ambient-overlay">
+        <img src="../logo/velora-logo-tagline.svg" alt="VELORA — Voice, Reimagined." style="width:min(420px,80vw);height:auto;">
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>1. Logo Concept Exploration</h2>
+      <p>Three original geometric directions were explored to avoid generic microphone clip-art and literal AI sparkle motifs. Concept A (<strong>Resonant V</strong>) was selected for its iconic silhouette at 16 px, crisp bilateral symmetry, and direct tie to both the initial <em>V</em> and vocal standing waves.</p>
+      <div class="grid-3">
+        <article class="concept-card is-selected">
+          <div class="concept-stage">
+            <img src="../logo/velora-logo-icon.svg" alt="Concept A: Resonant V" style="width:92px;height:92px;">
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <strong>A · Resonant V</strong>
+            <span class="badge badge-success">&#10003; Selected Final</span>
+          </div>
+          <p style="margin:0;color:var(--text-secondary);font-size:12.5px;">A sculpted dual-ribbon V housing an inner harmonic echo chamber and three standing-wave bars. Strong optical mass, instantly legible in the Windows taskbar and launch intro.</p>
+        </article>
+
+        <article class="concept-card">
+          <div class="concept-stage">
+            <svg viewBox="0 0 128 128" width="88" height="88" fill="none" aria-label="Concept B: Harmonic Aperture">
+              <circle cx="64" cy="64" r="42" stroke="#7B6CF6" stroke-width="10" stroke-dasharray="198 66" stroke-linecap="round" transform="rotate(-35 64 64)"/>
+              <circle cx="64" cy="64" r="24" stroke="#38BDF8" stroke-width="7" stroke-opacity="0.72"/>
+              <path d="M40 64c8-18 16-18 24 0s16 18 24 0" stroke="#F1F3F9" stroke-width="6" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <strong>B · Harmonic Aperture</strong>
+            <span class="badge badge-neutral">Explored</span>
+          </div>
+          <p style="margin:0;color:var(--text-secondary);font-size:12.5px;">Circular acoustic aperture with sine carrier. Clean, but less distinctive as a standalone Windows app icon and does not communicate the VELORA initial.</p>
+        </article>
+
+        <article class="concept-card">
+          <div class="concept-stage">
+            <svg viewBox="0 0 128 128" width="88" height="88" fill="none" aria-label="Concept C: Signal Ribbon">
+              <path d="M18 82c16-42 30-42 46 0s30 42 46 0" stroke="#7B6CF6" stroke-width="12" stroke-linecap="round"/>
+              <path d="M18 52c16-24 30-24 46 0s30 24 46 0" stroke="#38BDF8" stroke-width="9" stroke-linecap="round" stroke-opacity="0.78"/>
+            </svg>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <strong>C · Signal Ribbon</strong>
+            <span class="badge badge-neutral">Explored</span>
+          </div>
+          <p style="margin:0;color:var(--text-secondary);font-size:12.5px;">Interwoven phase waveforms. Expressive for audio banners, but lacks compact vertical balance inside a squircle application icon tile.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>2. Official Logo Lockups &amp; Variants</h2>
+      <p>Every variant ships as crisp vector SVG in <code>design/brand/logo/</code> and transparent PNG exports in <code>design/assets/logos/</code>.</p>
+      <div class="grid-2">
+        <div class="variant-box dark">
+          <img src="../logo/velora-logo-primary.svg" alt="Primary horizontal logo" style="width:300px;max-width:100%;">
+          <span class="variant-label">Primary Lockup · velora-logo-primary.svg</span>
+        </div>
+        <div class="variant-box surface">
+          <img src="../logo/velora-logo-tagline.svg" alt="Primary logo with tagline" style="width:330px;max-width:100%;">
+          <span class="variant-label">Tagline Lockup · velora-logo-tagline.svg</span>
+        </div>
+        <div class="variant-box dark">
+          <img src="../logo/velora-logo-stacked.svg" alt="Stacked logo" style="width:180px;max-width:100%;">
+          <span class="variant-label">Stacked Lockup · velora-logo-stacked.svg</span>
+        </div>
+        <div class="variant-box checker">
+          <img src="../logo/velora-logo-icon.svg" alt="Icon-only transparent logo" style="width:100px;">
+          <span class="variant-label">Icon-Only (Transparent) · velora-logo-icon.svg</span>
+        </div>
+        <div class="variant-box dark">
+          <img src="../logo/velora-logo-monochrome-light.svg" alt="Monochrome light logo" style="width:280px;max-width:100%;">
+          <span class="variant-label">Monochrome Light · velora-logo-monochrome-light.svg</span>
+        </div>
+        <div class="variant-box light">
+          <img src="../logo/velora-logo-light-bg.svg" alt="Light background full color logo" style="width:280px;max-width:100%;">
+          <span class="variant-label">Light Surface (Color) · velora-logo-light-bg.svg</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>3. Construction Grid &amp; Clear Space</h2>
+      <p>Maintain minimum clear space equal to <strong>1× width of the center resonance bar (≈ 20% of mark width)</strong> around all sides. Never compress or detach the standing-wave core from the outer V chamber.</p>
+      <div class="grid-2">
+        <div class="construction">
+          <div class="construction-grid">
+            <div class="construction-safe">
+              <img src="../logo/velora-logo-icon.svg" alt="Constructed VELORA mark" style="width:196px;height:196px;">
+            </div>
+          </div>
+          <span class="variant-label" style="margin-top:14px;">128 × 128 unit grid · Dashed emerald = minimum safe area · Dashed cyan = bounding frame</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div class="rule-card good">
+            <div style="color:var(--success);font-weight:600;margin-bottom:4px;">&#10003; Do</div>
+            <ul style="margin:0;padding-left:18px;color:var(--text-secondary);font-size:12.5px;display:flex;flex-direction:column;gap:6px;">
+              <li>Use the primary color mark on deep obsidian/charcoal surfaces (#090A0E–#1E2330).</li>
+              <li>Use <code>velora-logo-light-bg.svg</code> or <code>monochrome-dark.svg</code> on light docs or print.</li>
+              <li>Scale uniformly; pair the wordmark with Inter / Segoe UI Variable SemiBold (+0.19em tracking).</li>
+            </ul>
+          </div>
+          <div class="rule-card bad">
+            <div style="color:var(--error);font-weight:600;margin-bottom:4px;">&#10005; Do Not</div>
+            <ul style="margin:0;padding-left:18px;color:var(--text-secondary);font-size:12.5px;display:flex;flex-direction:column;gap:6px;">
+              <li>Do not recolor the gradient with harsh neon magenta, lime, or rainbow hues.</li>
+              <li>Do not add heavy outer drop-shadows or outline strokes on top of the mark.</li>
+              <li>Do not skew, rotate, or place the light wordmark over busy low-contrast imagery.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>4. Desktop Application Icon &amp; Small-Size Legibility</h2>
+      <p>Exported as multi-resolution Windows <code>velora.ico</code> (16, 24, 32, 48, 64, 128, 256 px) plus transparent PNGs up to 1024 px in <code>design/brand/app_icon/</code>.</p>
+      <div class="size-strip">
+        <div class="size-item"><img src="../app_icon/png/velora-app-icon-256.png" width="128" height="128" alt="App icon at 128px"><span class="mono" style="font-size:11px;color:var(--text-muted);">128 px (Tile)</span></div>
+        <div class="size-item"><img src="../app_icon/png/velora-app-icon-128.png" width="64" height="64" alt="App icon at 64px"><span class="mono" style="font-size:11px;color:var(--text-muted);">64 px (Desktop)</span></div>
+        <div class="size-item"><img src="../app_icon/png/velora-app-icon-64.png" width="48" height="48" alt="App icon at 48px"><span class="mono" style="font-size:11px;color:var(--text-muted);">48 px (Alt-Tab)</span></div>
+        <div class="size-item"><img src="../app_icon/png/velora-app-icon-32.png" width="32" height="32" alt="App icon at 32px"><span class="mono" style="font-size:11px;color:var(--text-muted);">32 px (Taskbar)</span></div>
+        <div class="size-item"><img src="../app_icon/png/velora-app-icon-24.png" width="24" height="24" alt="App icon at 24px"><span class="mono" style="font-size:11px;color:var(--text-muted);">24 px (Small)</span></div>
+        <div class="size-item"><img src="../app_icon/png/velora-app-icon-16.png" width="16" height="16" alt="App icon at 16px"><span class="mono" style="font-size:11px;color:var(--text-muted);">16 px (Tray)</span></div>
+      </div>
+
+      <div style="margin-top:16px;" class="taskbar-mock" aria-label="Windows 11 taskbar context preview">
+        <span class="overline">Windows Taskbar Preview</span>
+        <div class="taskbar-icons">
+          <div class="tb-slot"><div class="tb-dummy"></div></div>
+          <div class="tb-slot"><div class="tb-dummy" style="border-radius:50%;"></div></div>
+          <div class="tb-slot is-active" title="VELORA Running"><img src="../app_icon/png/velora-app-icon-64.png" width="28" height="28" alt="VELORA on taskbar"></div>
+          <div class="tb-slot"><div class="tb-dummy"></div></div>
+          <div class="tb-slot"><div class="tb-dummy" style="width:20px;height:20px;"></div></div>
+        </div>
+        <span class="mono" style="font-size:11px;color:var(--text-muted);">19:45</span>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

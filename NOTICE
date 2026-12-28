@@ -1,0 +1,19 @@
+VELORA
+Copyright 2026 VELORA contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+VELORA is a local-first voice and dubbing studio. The repository contains:
+- the local engine and API (Python, `core/` and `services/api/`),
+- the Windows desktop application (Flutter, `apps/desktop/`),
+- the Python SDK, command line interface and MCP server (`sdk/`, `apps/cli/`, `integrations/mcp/`),
+- design assets and references (`design/`).
+
+VELORA does not bundle AI model weights. Models are downloaded by the user from
+their upstream publishers and remain under their own licenses. See
+MODEL_LICENSES.md and THIRD_PARTY_LICENSES.md.
+
+VELORA is an independent project. It is not affiliated with or endorsed by
+OpenBMB (VoxCPM), Maya Research (Maya 2 Native), the Piper project, OpenAI,
+Hugging Face, FFmpeg or any other upstream project mentioned in the docs.
+Product names are used only to describe compatibility.

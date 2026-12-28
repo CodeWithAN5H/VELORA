@@ -1,0 +1,139 @@
+"""VoxCPM2 adapter (primary multilingual engine).
+
+Uses the official ``voxcpm`` Python package and local weights downloaded through
+the model manager. VoxCPM2 supports 30 languages, zero-shot cloning
+(``reference_wav_path``), voice design / style instructions (bracketed control
+instruction prepended to the text) and 48 kHz output. It needs about 8 GB VRAM
+in BF16; the RTX 3060 12 GB fits one loaded instance at a time.
+"""
+from __future__ import annotations
+
+import importlib.util
+import logging
+from pathlib import Path
+
+import numpy as np
+
+from ..errors import CapabilityError, EngineUnavailableError, GpuOutOfMemoryError, ModelLoadError
+from .base import ModelAdapter, SynthesisRequest, SynthesisResult
+
+log = logging.getLogger("velora.voxcpm")
+
+
+class VoxCPMAdapter(ModelAdapter):
+    def __init__(self, spec, model_dir: Path, device: str = "auto"):
+        super().__init__(spec, model_dir, device=device)
+        self._model = None
+
+    def check_environment(self) -> tuple[bool, str]:
+        if importlib.util.find_spec("voxcpm") is None:
+            return False, "Python package 'voxcpm' is not installed. Run: pip install voxcpm torch"
+        if importlib.util.find_spec("torch") is None:
+            return False, "PyTorch is not installed. Install it with CUDA support for this GPU."
+        return True, "ready"
+
+    def _resolve_device(self) -> str:
+        import torch  # type: ignore
+
+        if self.device == "auto":
+            return "cuda" if torch.cuda.is_available() else "cpu"
+        return self.device
+
+    def load(self) -> None:
+        ready, reason = self.check_environment()
+        if not ready:
+            raise EngineUnavailableError(reason)
+        try:
+            import torch  # type: ignore
+            from voxcpm import VoxCPM  # type: ignore
+
+            device = self._resolve_device()
+            if device == "cuda" and not torch.cuda.is_available():
+                raise EngineUnavailableError(
+                    "CUDA is not available. VoxCPM2 can run on CPU, but it is slow.",
+                    hint="Set device='cpu' explicitly to allow CPU fallback.",
+                )
+            if not any(self.model_dir.glob("*.safetensors")) and not any(self.model_dir.glob("*.bin")):
+                raise ModelLoadError(
+                    "VoxCPM2 weights were not found on disk.",
+                    hint="Download the model from the Models section first.",
+                )
+            self._model = VoxCPM.from_pretrained(
+                str(self.model_dir), load_denoiser=False, device=device, local_files_only=True
+            )
+            self.device = device
+            self._loaded = True
+            log.info("VoxCPM2 loaded on %s", device)
+        except (EngineUnavailableError, ModelLoadError):
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if _is_oom(exc):
+                raise GpuOutOfMemoryError(
+                    f"Not enough GPU memory to load VoxCPM2: {exc}",
+                    hint="Close other GPU apps, or unload the current model and try again.",
+                ) from exc
+            raise ModelLoadError(f"Failed to load VoxCPM2: {exc}") from exc
+
+    def unload(self) -> None:
+        self._model = None
+        self._loaded = False
+        try:
+            import gc
+
+            gc.collect()
+            torch = importlib.import_module("torch")
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
+        caps = self.spec.capabilities
+        if not self._model:
+            raise ModelLoadError("Model is not loaded.")
+        if request.language and request.language.split("-")[0] not in caps.supported_languages:
+            raise CapabilityError(
+                f"Language '{request.language}' is not supported by {self.spec.name}.",
+                details={"supported": caps.supported_languages},
+            )
+        if request.reference_audio:
+            caps.require("zero_shot_cloning")
+
+        text = request.text
+        control_parts: list[str] = []
+        if request.emotion and request.emotion != "neutral" and caps.emotion_control:
+            control_parts.append(request.emotion)
+        if request.instruction and caps.style_instructions:
+            control_parts.append(request.instruction.strip())
+        if control_parts:
+            # VoxCPM2 voice-design / controllable cloning: parenthesized control instruction
+            # is prepended to the text to synthesize.
+            text = f"({', '.join(control_parts)}){text}"
+
+        kwargs = {
+            "text": text,
+            "cfg_value": float(request.cfg_value),
+            "inference_timesteps": int(request.inference_timesteps),
+        }
+        if request.seed is not None:
+            kwargs["seed"] = int(request.seed)
+        if request.reference_audio:
+            kwargs["reference_wav_path"] = str(request.reference_audio)
+        try:
+            wav = self._model.generate(**kwargs)
+        except Exception as exc:  # noqa: BLE001
+            if _is_oom(exc):
+                raise GpuOutOfMemoryError(
+                    "GPU ran out of memory during generation.",
+                    hint="Use a shorter text block, unload other models, or retry.",
+                ) from exc
+            raise EngineUnavailableError(f"VoxCPM2 generation failed: {exc}") from exc
+        samples = np.asarray(wav, dtype=np.float32)
+        sample_rate = int(getattr(self._model, "tts_model", self._model).sample_rate)
+        return SynthesisResult(samples=samples, sample_rate=sample_rate, meta={"engine": "voxcpm2"})
+
+
+def _is_oom(exc: BaseException) -> bool:
+    name = type(exc).__name__.lower()
+    text = str(exc).lower()
+    return "outofmemory" in name or "out of memory" in text or "cuda error: out of memory" in text

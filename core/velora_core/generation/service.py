@@ -1,0 +1,482 @@
+"""Speech generation service: cues, adapter invocation, mastering, export and history."""
+from __future__ import annotations
+
+import logging
+import re
+import shutil
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from ..audio import ffmpeg, processor, spectrum, wav
+from ..config import StorageManager
+from ..errors import CapabilityError, ConflictError, NotFoundError, ValidationError
+from ..expression import build_instruction, get_emotion, validate_controls
+from ..model_adapters import SynthesisRequest
+from ..model_manager import ModelManager
+from ..storage.db import Database, new_id, utcnow
+from ..storage.paths import ensure_within
+from ..voice_manager import VoiceManager
+from .jobs import JobContext, JobManager
+
+log = logging.getLogger("velora.generation")
+
+CUE_RE = re.compile(r"\[([^\]]+)\]")
+PAUSE_RE = re.compile(r"^(?:pause|silence)(?:\s+([0-9]*\.?[0-9]+)\s*(ms|s))?$", re.I)
+BREATH_PAUSE_MS = 250
+MAX_PAUSE_MS = 10_000
+EMOTION_CUES = {"neutral", "happy", "sad", "angry", "calm", "whispering", "fearful", "dramatic", "sarcastic"}
+
+
+@dataclass
+class SpeechRequest:
+    text: str
+    model_id: str | None = None
+    voice_id: str | None = None
+    builtin_voice: str | None = None
+    language: str = "en"
+    emotion: str = "neutral"
+    intensity: float = 0.7
+    style: str | None = None
+    instruction: str | None = None
+    pace: float = 1.0
+    pause_ms: int | None = None
+    emphasis: bool = False
+    seed: int | None = None
+    cfg_value: float = 2.0
+    inference_timesteps: int = 10
+    auto_master: bool = True
+    trim_silence: bool = True
+    device: str = "auto"
+    source: str = "generate"
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def parse_cues(text: str, default_pause_ms: int = 350) -> list[dict[str, Any]]:
+    """Split text into speakable segments with pause/emotion cues.
+
+    Supported cues: [pause 0.4s], [pause 400ms], [calm] (any emotion preset name),
+    [breath], [emphasis] (marks the segment as emphasized).
+    Unknown bracketed text is left in the script as literal text.
+    """
+    segments: list[dict[str, Any]] = []
+    current_emotion: str | None = None
+    pos = 0
+    pending_pause_ms = 0
+    emphasis = False
+
+    def add_text(chunk: str) -> None:
+        nonlocal pending_pause_ms, emphasis
+        cleaned = re.sub(r"\s+", " ", chunk).strip()
+        if cleaned:
+            segments.append(
+                {
+                    "text": cleaned,
+                    # None means: use the requested default pause between segments.
+                    "pause_after_ms": pending_pause_ms if pending_pause_ms > 0 else None,
+                    "emotion_override": current_emotion,
+                    "emphasis": emphasis,
+                }
+            )
+            pending_pause_ms = 0
+            emphasis = False
+
+    def add_pause(ms: int) -> None:
+        """A pause cue after a segment sets the gap after that segment; otherwise it is queued."""
+        nonlocal pending_pause_ms
+        ms = max(0, min(MAX_PAUSE_MS, ms))
+        if segments and segments[-1]["pause_after_ms"] is None:
+            segments[-1]["pause_after_ms"] = ms
+        else:
+            pending_pause_ms = max(0, min(MAX_PAUSE_MS, pending_pause_ms + ms))
+
+    for match in CUE_RE.finditer(text):
+        add_text(text[pos : match.start()])
+        pos = match.end()
+        cue = match.group(1).strip()
+        pause_match = PAUSE_RE.match(cue)
+        if pause_match:
+            value = float(pause_match.group(1)) if pause_match.group(1) else 0.4
+            unit = (pause_match.group(2) or "s").lower()
+            ms = int(value * 1000) if unit == "s" else int(value)
+            add_pause(ms)
+            continue
+        low = cue.lower()
+        if low in EMOTION_CUES:
+            current_emotion = low
+            continue
+        if low == "breath":
+            add_pause(BREATH_PAUSE_MS)
+            continue
+        if low == "emphasis":
+            emphasis = True
+            continue
+        # Not a cue: keep the literal bracket text in the script.
+        add_text(match.group(0))
+    add_text(text[pos:])
+    # The last segment never gets a trailing gap.
+    if segments:
+        segments[-1]["pause_after_ms"] = 0
+    return segments
+
+
+def _trim_edge_silence(samples: np.ndarray, sample_rate: int, threshold_db: float = -50.0) -> np.ndarray:
+    mono = np.abs(samples if samples.ndim == 1 else samples.max(axis=1))
+    if mono.size == 0:
+        return samples
+    threshold = 10 ** (threshold_db / 20)
+    idx = np.flatnonzero(mono > threshold)
+    if idx.size == 0:
+        return samples
+    pad = int(0.02 * sample_rate)
+    start = max(0, int(idx[0]) - pad)
+    end = min(len(mono), int(idx[-1]) + pad)
+    return samples[start:end]
+
+
+class GenerationService:
+    def __init__(
+        self,
+        db: Database,
+        storage: StorageManager,
+        models: ModelManager,
+        voices: VoiceManager,
+        jobs: JobManager,
+    ):
+        self.db = db
+        self.storage = storage
+        self.models = models
+        self.voices = voices
+        self.jobs = jobs
+
+    # --- assets ------------------------------------------------------------
+    def asset_path(self, asset: dict[str, Any]) -> Path:
+        return ensure_within(self.storage.dir("generated") / asset["path"], self.storage.dir("generated"))
+
+    def get_asset(self, asset_id: str) -> dict[str, Any]:
+        row = self.db.query_one("SELECT * FROM audio_assets WHERE id = ?", (asset_id,))
+        if not row:
+            raise NotFoundError(f"Audio asset not found: {asset_id}")
+        return self._normalize_asset(row)
+
+    @staticmethod
+    def _normalize_asset(row: dict[str, Any]) -> dict[str, Any]:
+        import json
+
+        row = dict(row)
+        if isinstance(row.get("meta"), str):
+            try:
+                row["meta"] = json.loads(row["meta"])
+            except ValueError:
+                row["meta"] = {}
+        return row
+
+    def _register_asset(self, path: Path, *, source: str, job_id: str | None = None, meta: dict[str, Any] | None = None) -> dict[str, Any]:
+        samples, sr = wav.load_audio(path)
+        mono = wav.to_mono(samples)
+        asset_id = new_id("asset")
+        stored_name = f"{asset_id}{path.suffix.lower()}"
+        target = self.storage.dir("generated") / stored_name
+        if path.resolve() != target.resolve():
+            shutil.move(str(path), str(target))
+        row = {
+            "id": asset_id,
+            "path": stored_name,
+            "filename": path.name,
+            "media_type": _media_type(target.suffix),
+            "duration": round(len(mono) / float(sr), 3),
+            "sample_rate": sr,
+            "channels": 1 if samples.ndim == 1 else int(samples.shape[1]),
+            "size_bytes": target.stat().st_size,
+            "source": source,
+            "job_id": job_id,
+            "meta": meta or {},
+            "created_at": utcnow(),
+        }
+        self.db.insert("audio_assets", row)
+        return self.get_asset(asset_id)
+
+    def waveform(self, asset_id: str, buckets: int = 140) -> list[float]:
+        asset = self.get_asset(asset_id)
+        path = self.asset_path(asset)
+        if not path.exists():
+            raise NotFoundError("Audio file is missing from storage.")
+        samples, _sr = wav.load_audio(path)
+        return spectrum.waveform_peaks(wav.to_mono(samples), buckets)
+
+    def history(self, limit: int = 30) -> list[dict[str, Any]]:
+        rows = self.db.query(
+            "SELECT * FROM audio_assets WHERE source IN ('generate','expression','preview','export') ORDER BY created_at DESC LIMIT ?",
+            (limit,),
+        )
+        return [self._normalize_asset(r) for r in rows]
+
+    def delete_asset(self, asset_id: str) -> None:
+        asset = self.get_asset(asset_id)
+        path = self.asset_path(asset)
+        path.unlink(missing_ok=True)
+        self.db.delete("audio_assets", asset_id)
+
+    # --- synthesis ---------------------------------------------------------
+    def synthesize(self, req: SpeechRequest, ctx: JobContext | None = None) -> dict[str, Any]:
+        started = time.perf_counter()
+        text = (req.text or "").strip()
+        if not text:
+            raise ValidationError("Text is required.")
+        if len(text) > 20_000:
+            raise ValidationError("Text is longer than the 20,000 character limit. Split it into blocks.")
+
+        def progress(pct: float, msg: str) -> None:
+            if ctx:
+                ctx.progress(pct, msg)
+
+        progress(5, "Preparing model")
+        adapter = self.models.ensure_loaded(req.model_id, device=req.device)
+        caps = adapter.spec.capabilities
+
+        voice = None
+        reference_audio: str | None = None
+        if req.voice_id:
+            voice = self.voices.get(req.voice_id)
+            ref_path = self.voices._resolve(voice.get("reference_path"))
+            if ref_path and ref_path.exists():
+                reference_audio = str(ref_path)
+            if voice.get("language") and req.language in (None, "", "auto"):
+                req.language = voice["language"]
+
+        language = (req.language or "en").lower()
+        lang_code = language.split("-")[0]
+        if language not in ("auto", "") and caps.supported_languages and lang_code not in caps.supported_languages:
+            raise CapabilityError(
+                f"Language '{req.language}' is not supported by {adapter.spec.name}.",
+                hint=f"Supported languages: {', '.join(caps.supported_languages)}",
+                details={"supported_languages": caps.supported_languages},
+            )
+
+        preset = get_emotion(req.emotion)
+        pause_ms = req.pause_ms if req.pause_ms is not None else preset.pause_ms
+        validate_controls(
+            caps,
+            emotion=req.emotion,
+            instruction=req.instruction,
+            emphasis=req.emphasis,
+            pace=req.pace,
+            request_reference=bool(reference_audio),
+        )
+        if req.builtin_voice:
+            if not caps.builtin_voices or req.builtin_voice not in caps.builtin_voices:
+                raise ValidationError(
+                    f"Unknown voice or built-in voice: {req.builtin_voice}",
+                    hint="Pass a voice_id from GET /v1/voices, or a supported built-in voice name.",
+                    details={"builtin_voices": caps.builtin_voices},
+                )
+
+        segments = parse_cues(text, default_pause_ms=pause_ms)
+        if not segments:
+            raise ValidationError("No speakable text found after removing cues.")
+
+        pieces: list[np.ndarray] = []
+        sample_rate: int | None = None
+        for idx, seg in enumerate(segments):
+            if ctx:
+                ctx.check_cancel()
+            progress(10 + (80.0 * idx / max(1, len(segments))), f"Synthesizing segment {idx + 1} of {len(segments)}")
+            seg_emotion = seg.get("emotion_override") or preset.id
+            instruction = None
+            if caps.style_instructions:
+                instruction = build_instruction(
+                    emotion=seg_emotion,
+                    intensity=req.intensity,
+                    style=req.style,
+                    custom_instruction=req.instruction,
+                ) or None
+            syn_req = SynthesisRequest(
+                text=seg["text"],
+                language=lang_code,
+                reference_audio=reference_audio,
+                builtin_voice=req.builtin_voice,
+                emotion=seg_emotion,
+                instruction=instruction,
+                pace=req.pace,
+                pause_ms=pause_ms,
+                emphasis=bool(seg.get("emphasis")),
+                seed=req.seed,
+                cfg_value=req.cfg_value,
+                inference_timesteps=req.inference_timesteps,
+            )
+            result = adapter.synthesize(syn_req)
+            chunk = np.asarray(result.samples, dtype=np.float32)
+            if chunk.ndim == 2:
+                chunk = chunk.mean(axis=1)
+            if sample_rate is None:
+                sample_rate = int(result.sample_rate)
+            elif int(result.sample_rate) != sample_rate:
+                # Resample through FFmpeg to keep a single sample rate.
+                tmp_in = self.storage.dir("cache") / f".resample-{new_id('r')}.wav"
+                tmp_out = tmp_in.with_name(tmp_in.stem + "-out.wav")
+                try:
+                    wav.save_audio(tmp_in, chunk, int(result.sample_rate))
+                    ffmpeg.convert_audio(tmp_in, tmp_out, sample_rate=sample_rate, channels=1)
+                    chunk, _ = wav.load_audio(tmp_out)
+                finally:
+                    tmp_in.unlink(missing_ok=True)
+                    tmp_out.unlink(missing_ok=True)
+            pieces.append(chunk)
+            explicit_gap = seg.get("pause_after_ms")
+            gap_ms = int(pause_ms if explicit_gap is None else explicit_gap)
+            if idx < len(segments) - 1 and gap_ms > 0:
+                pieces.append(np.zeros(int(sample_rate * gap_ms / 1000), dtype=np.float32))
+
+        if sample_rate is None or not pieces:
+            raise ValidationError("Synthesis produced no audio.")
+        audio = np.concatenate([np.asarray(p, dtype=np.float32).reshape(-1) for p in pieces])
+        if req.trim_silence:
+            audio = _trim_edge_silence(audio, sample_rate)
+        if audio.size == 0:
+            raise ValidationError("Synthesis produced empty audio.")
+
+        progress(90, "Mastering audio")
+        tmp_dir = self.storage.dir("cache")
+        raw_path = tmp_dir / f".raw-{new_id('a')}.wav"
+        wav.save_audio(raw_path, audio, sample_rate)
+        mastered_path = raw_path
+        lufs = spectrum.estimate_lufs(audio)
+        if req.auto_master:
+            if ffmpeg.ffmpeg_available():
+                norm_path = tmp_dir / f".norm-{new_id('a')}.wav"
+                try:
+                    ffmpeg.loudnorm(raw_path, norm_path, target_lufs=-16.0)
+                    mastered_path = norm_path
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("loudnorm failed, using peak normalization instead: %s", exc)
+                    audio = processor.normalize(audio, target_db=-1.5)
+                    wav.save_audio(raw_path, audio, sample_rate)
+            else:
+                audio = processor.normalize(audio, target_db=-1.5)
+                wav.save_audio(raw_path, audio, sample_rate)
+        final_samples, final_sr = wav.load_audio(mastered_path)
+        final_mono = wav.to_mono(final_samples)
+        lufs = spectrum.estimate_lufs(final_mono)
+        peak_db = round(spectrum.peak_db(final_mono), 2)
+
+        out_dir = self.storage.dir("generated")
+        final_tmp = out_dir / f".gen-{new_id('g')}.wav"
+        shutil.copyfile(mastered_path, final_tmp)
+        raw_path.unlink(missing_ok=True)
+        if mastered_path != raw_path:
+            mastered_path.unlink(missing_ok=True)
+
+        asset = self._register_asset(
+            final_tmp,
+            source=req.source,
+            meta={
+                "model_id": adapter.spec.id,
+                "model_name": adapter.spec.name,
+                "voice_id": req.voice_id,
+                "voice_name": voice["name"] if voice else req.builtin_voice,
+                "language": req.language,
+                "emotion": preset.id,
+                "text": text,
+                "lufs": lufs,
+                "peak_db": peak_db,
+                "elapsed_seconds": round(time.perf_counter() - started, 2),
+                "seed": req.seed,
+                "sample_rate": final_sr,
+            },
+        )
+        meta = asset["meta"]
+        elapsed = time.perf_counter() - started
+        rtf = round(elapsed / max(asset["duration"], 1e-6), 3)
+        meta["rtf"] = rtf
+        self.db.update("audio_assets", asset["id"], {"meta": meta})
+        progress(100, "Done")
+        result = self._normalize_asset(self.get_asset(asset["id"]))
+        result["lufs"] = lufs
+        result["peak_db"] = peak_db
+        result["rtf"] = rtf
+        result["elapsed_seconds"] = meta["elapsed_seconds"]
+        return result
+
+    def submit(self, req: SpeechRequest) -> dict[str, Any]:
+        if not (req.text or "").strip():
+            raise ValidationError("Text is required.")
+        params = {k: v for k, v in req.__dict__.items()}
+        return self.jobs.create("speech", params, lambda ctx: self.synthesize(req, ctx))
+
+    def export(
+        self,
+        asset_id: str,
+        *,
+        fmt: str = "wav",
+        sample_rate: int | None = None,
+        channels: int | None = None,
+        bitrate: str | None = None,
+        normalize_lufs: float | None = None,
+        filename: str | None = None,
+    ) -> dict[str, Any]:
+        asset = self.get_asset(asset_id)
+        source = self.asset_path(asset)
+        if not source.exists():
+            raise NotFoundError("Audio file is missing from storage.")
+        fmt = fmt.lower().lstrip(".")
+        if fmt not in {"wav", "mp3", "flac", "ogg"}:
+            raise ValidationError(f"Unsupported export format: {fmt}")
+        out_name = Path(filename or f"{Path(asset['filename']).stem}.{fmt}").name
+        if not out_name.lower().endswith("." + fmt):
+            out_name = f"{out_name}.{fmt}"
+        tmp_dir = self.storage.dir("cache")
+        work = tmp_dir / f".export-{new_id('e')}{source.suffix}"
+        shutil.copyfile(source, work)
+        try:
+            if normalize_lufs is not None:
+                normed = tmp_dir / f".export-norm-{new_id('e')}.wav"
+                ffmpeg.loudnorm(work, normed, target_lufs=float(normalize_lufs))
+                work.unlink(missing_ok=True)
+                work = normed
+            needs_convert = (
+                fmt != source.suffix.lower().lstrip(".")
+                or bool(sample_rate)
+                or bool(channels)
+                or fmt == "mp3"
+            )
+            if needs_convert:
+                target = tmp_dir / f".export-out-{new_id('e')}.{fmt}"
+                ffmpeg.convert_audio(work, target, sample_rate=sample_rate, channels=channels, bitrate=bitrate)
+            else:
+                target = work.with_name(f".export-out-{new_id('e')}.{fmt}")
+                shutil.copyfile(work, target)
+            target_named = target.with_name(out_name)
+            target.replace(target_named)
+            exported = self._register_asset(target_named, source="export", meta={"source_asset": asset_id})
+            return exported
+        finally:
+            work.unlink(missing_ok=True)
+
+    def preview_voice(self, voice_id: str, text: str = "", model_id: str | None = None, language: str | None = None) -> dict[str, Any]:
+        voice = self.voices.get(voice_id)
+        sample_text = text.strip() or (
+            f"Hello, this is {voice['name'].split('—')[0].strip()}. Listen closely: every voice carries its own signature."
+        )
+        req = SpeechRequest(
+            text=sample_text,
+            model_id=model_id,
+            voice_id=voice_id,
+            language=language or voice.get("language") or "en",
+            emotion="neutral",
+            auto_master=True,
+            trim_silence=True,
+            source="preview",
+        )
+        return self.submit(req)
+
+
+def _media_type(suffix: str) -> str:
+    return {
+        ".wav": "audio/wav",
+        ".mp3": "audio/mpeg",
+        ".flac": "audio/flac",
+        ".ogg": "audio/ogg",
+    }.get(suffix.lower(), "application/octet-stream")

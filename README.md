@@ -1,0 +1,140 @@
+# VELORA — Voice, Reimagined.
+
+VELORA is a local-first AI voice and audio studio for Windows desktop. It has a
+Flutter desktop app, an independent Python engine and REST API, a Python SDK, a
+CLI and an MCP server for coding agents.
+
+Everything runs on your machine. No account, no cloud service and no paid API
+are needed for the core speech generation.
+
+> Status: **0.1.0**, first working build. Piper TTS on CPU is verified end to end.
+> VoxCPM2, Maya 2 Native, speech recognition, diarization and offline translation
+> are implemented as adapters but are **not installed or verified** in this build.
+> See [Known limitations](#known-limitations) and [PROGRESS.md](PROGRESS.md).
+
+## What is in the box
+
+| Part | Folder | What it does |
+| --- | --- | --- |
+| Engine | `core/velora_core` | Models, generation jobs, voices, dialogue, dubbing, audio processing, storage, API keys |
+| API | `services/api/velora_api` | FastAPI server on `127.0.0.1:8765` under `/v1`, plus WebSocket and OpenAPI |
+| Desktop app | `apps/desktop` | Flutter UI matching the design in `design/` |
+| Python SDK | `sdk/python/velora` | `VeloraClient` over the local REST API |
+| CLI | `apps/cli/velora_cli` | `velora` command: status, models, voices, generate, jobs, projects, dubbing, keys |
+| MCP server | `integrations/mcp/velora_mcp` | `velora-mcp` stdio server with 12 tools |
+| Tests | `tests` | 30 pytest tests, including real Piper generation |
+
+## Requirements
+
+- Windows 11 (primary target), Python 3.11 or newer (tested on 3.13.5).
+- FFmpeg and FFprobe on `PATH` for audio processing, export and dubbing.
+- Flutter 3.50 or newer (tested on 3.50.4) to build the desktop app.
+- Optional: `piper-tts` for the verified CPU voice engine. Other engines need their
+  own packages and weights; VELORA reports them as unavailable until you install them.
+
+## Quick start (backend)
+
+```bash
+python -m venv .venv
+source .venv/Scripts/activate      # Git Bash on Windows
+pip install -e ".[piper,dev]"
+velora-api                         # http://127.0.0.1:8765
+```
+
+Open <http://127.0.0.1:8765/docs> for the interactive API documentation.
+
+Download the default Piper English voice, then generate speech:
+
+```bash
+velora models download piper-en-us-lessac-medium --wait
+velora models load piper-en-us-lessac-medium
+velora generate --text "Welcome to the world of VELORA." --output welcome.wav
+```
+
+Run the full local check:
+
+```bash
+python scripts/smoke_test.py        # downloads the voice if missing, then generates
+./.venv/Scripts/python -m pytest -q
+```
+
+## Quick start (desktop app)
+
+```bash
+cd apps/desktop
+flutter pub get
+flutter run -d windows              # needs Visual Studio C++ Build Tools
+```
+
+If the API server is not running, start it with `velora-api`. The app connects to
+`http://127.0.0.1:8765` by default. Set `VELORA_API_URL` to change it.
+
+A Windows `.exe` was not built on the development machine because Visual Studio C++
+Build Tools are missing. `flutter analyze` reports 0 errors and 0 warnings
+(42 info-level lints, so it exits with code 1), and `flutter test` passes 2 tests.
+See [docs/RELEASE.md](docs/RELEASE.md).
+
+## Main modules
+
+- **Generate** — text to speech with model, voice, language, emotion, pace,
+  pauses and history.
+- **Voice Lab** — import reference audio, check quality, create cloned voice
+  profiles, preview and organize voices.
+- **Expression Lab** — emotion presets, intensity, delivery instruction, pace
+  and A/B comparison. Controls appear only when the model supports them.
+- **Dialogue Studio** — projects, scenes, characters, voice assignment, line
+  generation and batch generation, scene export.
+- **Dubbing Studio** — import video or audio, extract audio, transcribe,
+  diarize, translate, map voices, synthesize segments, fit timing, mix, make
+  subtitles and export. Each step reports honestly when its tool is missing.
+- **Audio Workshop** — import, trim, remove silence, normalize, convert,
+  stitch and batch process.
+- **Developer Hub** — server status, API keys, request logs, jobs and SDK/CLI/MCP
+  setup.
+- **Settings** — preferences, storage locations, backups, auth mode and about.
+
+## Known limitations
+
+- No Windows installer yet. The desktop UI was checked by `flutter analyze`,
+  `flutter test` and the API contract, but not clicked through on a live window.
+- Piper engines only: `piper-en-us-lessac-medium` is verified. `piper-hi-in-pratham-medium`
+  is in the catalog and has the same code path, but was not downloaded or tested.
+- VoxCPM2 and Maya 2 Native adapters are written, but their packages and weights
+  are not installed. Requests fail with `engine_unavailable` and a setup hint.
+  Maya 2 Native requires Linux and is not supported on Windows.
+- faster-whisper, pyannote, Argos Translate, a local LLM translator and Demucs are
+  not installed. Transcription, diarization and translation fail with an explicit
+  error until you install and configure them.
+- Fine-tuning: dataset validation and JSONL manifest export work; the training
+  run itself is not enabled.
+- Lip sync is not part of the dubbing pipeline. TTS output does not change lip
+  movement.
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- [docs/INSTALLATION.md](docs/INSTALLATION.md)
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+- [docs/MODEL_GUIDE.md](docs/MODEL_GUIDE.md)
+- [docs/API.md](docs/API.md)
+- [docs/PYTHON_SDK.md](docs/PYTHON_SDK.md)
+- [docs/CLI.md](docs/CLI.md)
+- [docs/MCP.md](docs/MCP.md)
+- [docs/STORAGE.md](docs/STORAGE.md)
+- [docs/DUBBING_GUIDE.md](docs/DUBBING_GUIDE.md)
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
+- [docs/RELEASE.md](docs/RELEASE.md)
+- [PROGRESS.md](PROGRESS.md) — phase log with measured results
+- [CHANGELOG.md](CHANGELOG.md)
+
+## Licensing and privacy
+
+- Code: Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+- Dependencies: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+- Models: [MODEL_LICENSES.md](MODEL_LICENSES.md). Weights are never bundled or
+  committed. You download them from the upstream publisher.
+- VELORA sends no recordings, generated audio or usage data anywhere. The API
+  binds to `127.0.0.1` by default.
+
+Only clone voices you own or have permission to use. Do not use VELORA for
+deceptive impersonation, fraud or unauthorized identity simulation.

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "velora"
+version = "0.1.0"
+description = "VELORA — local-first AI voice and audio creative studio (engine, API, SDK, CLI, MCP)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+authors = [{ name = "VELORA contributors" }]
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+  "pydantic>=2.6",
+  "pydantic-settings>=2.2",
+  "python-multipart>=0.0.9",
+  "httpx>=0.27",
+  "numpy>=1.26",
+  "soundfile>=0.12",
+]
+
+[project.optional-dependencies]
+piper = ["piper-tts>=1.3"]
+voxcpm = ["voxcpm>=2.0", "torch>=2.5"]
+whisper = ["faster-whisper>=1.0"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+velora = "velora_cli.main:main"
+velora-api = "velora_api.__main__:main"
+velora-mcp = "velora_mcp.server:main"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["core", "services/api", "sdk/python", "apps/cli", "integrations/mcp"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

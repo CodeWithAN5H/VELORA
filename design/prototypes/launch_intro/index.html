@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>VELORA — Launch Intro &amp; Boot Lab</title>
+  <link rel="stylesheet" href="../../design_system/velora_theme.css">
+  <link rel="stylesheet" href="../main_app/styles.css">
+  <style>
+    body { overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
+    .lab-stage {
+      flex: 1;
+      position: relative;
+      display: grid;
+      place-items: center;
+      background: #07080c;
+      overflow: hidden;
+    }
+    .lab-stage img.bg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.52;
+    }
+    .lab-card {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      text-align: center;
+      padding: 32px;
+      max-width: 480px;
+    }
+    .checklist {
+      margin-top: 8px;
+      width: 300px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      text-align: left;
+      padding: 12px 14px;
+      border-radius: var(--r-lg);
+      background: rgba(13, 15, 21, 0.78);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(8px);
+    }
+    .chk-row { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: var(--text-muted); }
+    .chk-row.is-ok { color: var(--text-secondary); }
+    .chk-row.is-fail { color: var(--error); }
+    .lab-controls {
+      height: 58px;
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      gap: 12px;
+      flex-wrap: wrap;
+      z-index: 5;
+    }
+    .wave-bar-row { display: flex; align-items: center; gap: 4px; height: 22px; }
+    .wave-bar-row span { width: 3px; border-radius: 99px; background: var(--gradient-brand); height: 8px; }
+    @media (prefers-reduced-motion: no-preference) {
+      .wave-bar-row.is-live span { animation: introWave 900ms ease-in-out infinite; }
+      .wave-bar-row span:nth-child(2) { animation-delay: 110ms; }
+      .wave-bar-row span:nth-child(3) { animation-delay: 220ms; }
+      .wave-bar-row span:nth-child(4) { animation-delay: 330ms; }
+      .wave-bar-row span:nth-child(5) { animation-delay: 440ms; }
+    }
+    @keyframes introWave { 0%, 100% { height: 6px; opacity: 0.45; } 50% { height: 20px; opacity: 1; } }
+  </style>
+</head>
+<body>
+  <main class="lab-stage" id="labStage">
+    <img class="bg" src="../../assets/backgrounds/velora-ambient-bg.png" alt="">
+    <div class="lab-card" id="labCard"></div>
+  </main>
+
+  <footer class="lab-controls">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span class="overline">Launch Scenario</span>
+      <div class="tabs" id="modeTabs">
+        <button type="button" class="tab is-active" data-mode="normal">Normal (~2.1s)</button>
+        <button type="button" class="tab" data-mode="slow">Slow Init Handoff</button>
+        <button type="button" class="tab" data-mode="error">Failure Recovery</button>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button type="button" class="btn btn-secondary btn-sm" id="replayBtn">Replay Sequence</button>
+      <a class="btn btn-primary btn-sm" href="../main_app/index.html?skipIntro=1">Enter Studio →</a>
+    </div>
+  </footer>
+
+  <script>
+    const card = document.getElementById('labCard');
+    let timer = null;
+    const services = [
+      'Application configuration',
+      'Local SQLite database',
+      'Backend / API bridge',
+      'Model manager (on-demand)',
+      'Storage paths verified',
+      'Voice library metadata',
+    ];
+
+    function run(mode) {
+      clearInterval(timer);
+      if (mode === 'error') {
+        card.innerHTML = `
+          <img src="../../brand/logo/velora-logo-icon.svg" alt="VELORA" style="width:72px;height:72px;opacity:0.9;">
+          <h1 style="margin:0;font-size:20px;font-weight:600;">VELORA could not finish starting</h1>
+          <p style="margin:0;font-size:13px;color:var(--text-secondary);max-width:400px;">The local workspace database could not be opened because another instance holds the file lock, or the storage path is offline.</p>
+          <div class="checklist">
+            <div class="chk-row is-ok"><span>Application configuration</span><span style="color:var(--success);">&#10003; Ready</span></div>
+            <div class="chk-row is-fail"><span>Local SQLite database</span><span>&#10005; Locked</span></div>
+            <div class="chk-row"><span>Backend / API bridge</span><span>Waiting</span></div>
+            <div class="chk-row"><span>Voice library metadata</span><span>Waiting</span></div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:8px;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="run('normal')">Open Safe Mode</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="run('normal')">Retry Startup</button>
+          </div>`;
+        return;
+      }
+
+      const slow = mode === 'slow';
+      card.innerHTML = `
+        <img class="intro-logo" src="../../brand/logo/velora-logo-icon.svg" alt="VELORA Mark" style="width:94px;height:94px;">
+        <h1 class="intro-word">VELORA</h1>
+        <p class="intro-tag">Voice, Reimagined.</p>
+        <div class="wave-bar-row is-live" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+        <div style="width:280px;display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+          <div class="progress ${slow ? 'is-indeterminate' : ''}" style="height:4px;"><div class="progress-fill" id="labBar" style="width:${slow ? '40%' : '0%'};"></div></div>
+          <span class="intro-step" id="labStatus">${slow ? 'Waiting for local database migration…' : 'Initializing workspace…'}</span>
+        </div>
+        <div class="checklist" id="labList">
+          ${services.map((s, i) => `<div class="chk-row" id="chk${i}"><span>${s}</span><span class="mono">···</span></div>`).join('')}
+        </div>`;
+
+      let idx = 0;
+      const intervalMs = slow ? 750 : 300;
+      const bar = document.getElementById('labBar');
+      const status = document.getElementById('labStatus');
+      timer = setInterval(() => {
+        if (slow && idx >= 2) {
+          status.textContent = 'Still initializing local backend — no misleading fake % shown';
+          clearInterval(timer);
+          return;
+        }
+        const row = document.getElementById(`chk${idx}`);
+        if (row) { row.classList.add('is-ok'); row.lastElementChild.innerHTML = '<span style="color:var(--success);">&#10003; OK</span>'; }
+        idx++;
+        if (!slow) { bar.style.width = `${Math.round((idx / services.length) * 100)}%`; if (idx >= services.length) bar.classList.add('success'); }
+        status.textContent = idx < services.length ? services[idx] + '…' : 'Initialization complete · Ready to enter Studio';
+        if (idx >= services.length) clearInterval(timer);
+      }, intervalMs);
+    }
+
+    const qMode = new URLSearchParams(window.location.search).get('mode');
+    let currentMode = ['normal', 'slow', 'error'].includes(qMode) ? qMode : 'normal';
+    document.querySelectorAll('#modeTabs .tab').forEach(t => t.classList.toggle('is-active', t.dataset.mode === currentMode));
+    document.getElementById('modeTabs').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      document.querySelectorAll('#modeTabs .tab').forEach(t => t.classList.toggle('is-active', t === b));
+      currentMode = b.dataset.mode;
+      run(currentMode);
+    });
+    document.getElementById('replayBtn').addEventListener('click', () => run(currentMode));
+    run(currentMode);
+  </script>
+</body>
+</html>

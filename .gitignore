@@ -1,0 +1,84 @@
+# --- Secrets / local environment ---
+.env
+.env.*
+*.pem
+*.key
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+htmlcov/
+.coverage
+
+# --- Flutter / Dart ---
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.g.dart
+apps/desktop/build/
+apps/desktop/windows/flutter/ephemeral/
+apps/desktop/linux/flutter/ephemeral/
+apps/desktop/windows/runner/Debug/
+apps/desktop/windows/runner/Release/
+apps/desktop/linux/flutter/generated_*
+
+# --- VELORA user data / generated content ---
+data/
+storage/
+models/
+*.onnx
+*.onnx.json
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.ckpt
+*.gguf
+!design/**/*.png
+!design/**/*.ico
+
+# --- User media (never commit) ---
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+*.mp4
+*.mkv
+*.mov
+*.webm
+*.srt
+*.vtt
+!design/**/*
+
+# --- VELORA runtime ---
+*.db
+*.sqlite
+*.sqlite3
+*.log
+backups/
+*.zip
+!design/**/*
+.smoke-home/
+.pytest-velora/
+.velora-home/
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp

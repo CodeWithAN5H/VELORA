@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 124" width="460" height="124" fill="none" role="img" aria-label="VELORA — Voice, Reimagined.">
+  <defs>
+    <linearGradient id="vltO" x1="14" y1="22" x2="114" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9A8CFF"/>
+      <stop offset="44%" stop-color="#7B6CF6"/>
+      <stop offset="62%" stop-color="#5B8DEF"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="vltI" x1="34" y1="26" x2="94" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A79BFF"/>
+      <stop offset="50%" stop-color="#6B8EF7"/>
+      <stop offset="100%" stop-color="#55C7FA"/>
+    </linearGradient>
+    <linearGradient id="vltC" x1="64" y1="24" x2="64" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EDE9FF"/>
+      <stop offset="100%" stop-color="#87DAFF"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(8, 12) scale(0.78)">
+    <path d="M16 24 C12.4 24 10.2 27.9 12.1 31 L57.2 103.8 C60.3 108.8 67.7 108.8 70.8 103.8 L115.9 31 C117.8 27.9 115.6 24 112 24 L101.6 24 C98.9 24 96.4 25.4 95 27.7 L64 78.6 L33 27.7 C31.6 25.4 29.1 24 26.4 24 Z" fill="url(#vltO)"/>
+    <path d="M39.5 24 C36.7 24 35 27.1 36.4 29.5 L60.1 69.2 C61.9 72.1 66.1 72.1 67.9 69.2 L91.6 29.5 C93 27.1 91.3 24 88.5 24 L82.2 24 C80.1 24 78.1 25.1 77.1 26.9 L64 49.4 L50.9 26.9 C49.9 25.1 47.9 24 45.8 24 Z" fill="url(#vltI)" fill-opacity="0.34"/>
+    <path d="M64 78.6 L70.8 103.8 C67.7 108.8 60.3 108.8 57.2 103.8 L64 78.6 Z" fill="#FFFFFF" fill-opacity="0.14"/>
+    <rect x="61.2" y="18" width="5.6" height="23" rx="2.8" fill="url(#vltC)"/>
+    <rect x="52.4" y="23.5" width="4.4" height="12" rx="2.2" fill="#B6ADFF" fill-opacity="0.92"/>
+    <rect x="71.2" y="23.5" width="4.4" height="12" rx="2.2" fill="#7AD8FF" fill-opacity="0.92"/>
+  </g>
+  <text x="128" y="68" fill="#F1F3F9" font-family="Inter, 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="48" font-weight="600" letter-spacing="9.5">VELORA</text>
+  <text x="131" y="94" fill="#8792A8" font-family="Inter, 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="14" font-weight="500" letter-spacing="4.2">VOICE, REIMAGINED.</text>
+</svg>

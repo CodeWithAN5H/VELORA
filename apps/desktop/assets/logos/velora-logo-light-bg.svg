@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 100" width="420" height="100" fill="none" role="img" aria-label="VELORA Light Background Logo">
+  <defs>
+    <linearGradient id="vllbO" x1="14" y1="22" x2="114" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6450E8"/>
+      <stop offset="52%" stop-color="#456DE4"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+    <linearGradient id="vllbI" x1="34" y1="26" x2="94" y2="26" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6F5DE9"/>
+      <stop offset="100%" stop-color="#0EA5E9"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(8, 5) scale(0.71)">
+    <path d="M16 24 C12.4 24 10.2 27.9 12.1 31 L57.2 103.8 C60.3 108.8 67.7 108.8 70.8 103.8 L115.9 31 C117.8 27.9 115.6 24 112 24 L101.6 24 C98.9 24 96.4 25.4 95 27.7 L64 78.6 L33 27.7 C31.6 25.4 29.1 24 26.4 24 Z" fill="url(#vllbO)"/>
+    <path d="M39.5 24 C36.7 24 35 27.1 36.4 29.5 L60.1 69.2 C61.9 72.1 66.1 72.1 67.9 69.2 L91.6 29.5 C93 27.1 91.3 24 88.5 24 L82.2 24 C80.1 24 78.1 25.1 77.1 26.9 L64 49.4 L50.9 26.9 C49.9 25.1 47.9 24 45.8 24 Z" fill="url(#vllbI)" fill-opacity="0.3"/>
+    <rect x="61.2" y="18" width="5.6" height="23" rx="2.8" fill="#5A4CE0"/>
+    <rect x="52.4" y="23.5" width="4.4" height="12" rx="2.2" fill="#6450E8" fill-opacity="0.82"/>
+    <rect x="71.2" y="23.5" width="4.4" height="12" rx="2.2" fill="#0EA5E9" fill-opacity="0.82"/>
+  </g>
+  <text x="116" y="65" fill="#10131C" font-family="Inter, 'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="44" font-weight="600" letter-spacing="8.5">VELORA</text>
+</svg>
