@@ -205,5 +205,7 @@ same 8.17 s voice profile:
   voice similarity and audio quality were not judged by ear.
 - No stem separation (Demucs).
 - No lip sync.
-- The desktop Dubbing Studio uses the same API; the end-to-end test used the
-  Python engine/API directly and no video fixture is committed.
+- The desktop Dubbing Studio uses the same API. The scripted end-to-end test
+  used the Python engine/API directly; the same flow (import, transcribe, voice
+  assign, manual translate, generate all) was later run from the Dubbing Studio
+  screen with VoxCPM2 as the generation model. No video fixture is committed.

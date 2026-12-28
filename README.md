@@ -76,9 +76,12 @@ On the development machine the Visual Studio Build Tools 2022 (17.14.47) were
 installed and `flutter build windows --release` succeeded (635.5 s). The
 release build starts, opens its window and connects to the API. The final release
 build was checked screen by screen on a live window (all 8 screens and their
-tabs opened; Generate Speech and Expression Lab A/B worked), and it started from
-a fresh copy of the Release folder with a fresh empty home. A real clean Windows
-11 test and a clean run with the Visual C++ runtime still need to be done.
+tabs opened; Generate Speech, Expression Lab A/B and the Dubbing Studio generate
+flow with VoxCPM2 worked), and it started from a fresh copy of the Release
+folder with a fresh empty home. The Release folder also contains the Visual C++
+runtime DLLs (`MSVCP140.dll`, `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`); the
+`packaging/collect-windows.ps1` script copies them with the app. A real clean
+Windows 11 test still needs to be done.
 `flutter analyze` reports 0 errors
 and 0 warnings (42 info-level lints, so it exits with code 1), and `flutter
 test` passes 2 tests. See [docs/RELEASE.md](docs/RELEASE.md).
@@ -106,10 +109,11 @@ test` passes 2 tests. See [docs/RELEASE.md](docs/RELEASE.md).
 
 - No Windows installer yet. The desktop release build was opened from a fresh
   copy with a fresh empty home; all 8 screens and tabs were opened and checked
-  on the live window. Form actions on Dialogue Studio, Dubbing Studio, Audio
-  Workshop, Voice Lab import, model download, backup/restore, API key actions
-  and audio playback were not clicked in the UI. A real clean Windows 11 machine
-  was not available (the exe needs the Visual C++ 2015–2022 runtime DLLs).
+  on the live window, and the Dubbing Studio generate flow with VoxCPM2 worked.
+  Form actions on Dialogue Studio, Audio Workshop, Voice Lab import, model
+  download, backup/restore, API key actions, dubbing export and audio playback
+  were not clicked in the UI. A real clean Windows 11 machine was not available;
+  the three Visual C++ runtime DLLs now ship next to `velora_desktop.exe`.
 - Piper engines: `piper-en-us-lessac-medium` is verified end to end.
   `piper-hi-in-pratham-medium` is in the catalog and has the same code path, but
   was not downloaded or tested.

@@ -18,6 +18,15 @@ All notable changes to VELORA are listed here. The format follows
 - Dubbing pipeline verified end to end on a real MP4: import, extract, preview,
   transcribe, generate with Piper, mix, subtitles and MP4 export (h264 + AAC
   48 kHz mono + mov_text subtitle track).
+- Windows release folder now includes the Visual C++ runtime DLLs
+  (`MSVCP140.dll`, `VCRUNTIME140.dll`, `VCRUNTIME140_1.dll`) next to
+  `velora_desktop.exe`, copied unmodified from Visual Studio Build Tools
+  `VC\Redist\MSVC\14.44.35112\x64\Microsoft.VC143.CRT` as the Visual Studio
+  license terms allow. New script `packaging/collect-windows.ps1` collects the
+  Release folder and these DLLs into `dist/VELORA-windows-x64`.
+- Dubbing Studio generate flow checked on the live release build with VoxCPM2
+  as the generation model: import, transcribe, voice assign, manual translate
+  and Generate All Segments (3 of 3 segments, voice applied).
 
 ### Fixed
 

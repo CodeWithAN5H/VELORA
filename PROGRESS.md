@@ -94,10 +94,14 @@ workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
   shell by itself, connected, loaded Piper and generated speech.
 - Not done: a true clean Windows machine/VM. Windows Sandbox and WSL are not
   installed here. The exe imports `MSVCP140.dll`, `VCRUNTIME140.dll` and
-  `VCRUNTIME140_1.dll` (Visual C++ 2015–2022 runtime), so a clean Windows 11
-  needs that runtime installed (or the DLLs next to the app). The clean-machine
-  check still runs on the development machine and does not prove a fresh
-  Windows install.
+  `VCRUNTIME140_1.dll` (Visual C++ 2015–2022 runtime). Those three DLLs now sit
+  next to `velora_desktop.exe` in the Release folder (unmodified copies from
+  `D:\VS2022BuildTools\VC\Redist\MSVC\14.44.35112\x64\Microsoft.VC143.CRT`,
+  valid Microsoft signatures; the Visual Studio 2022 license terms allow
+  redistributing unmodified files from `VC\redist`). `packaging/collect-windows.ps1`
+  copies the Release folder and the DLLs into `dist\VELORA-windows-x64`. The
+  clean-machine check still runs on the development machine and does not prove
+  a fresh Windows install.
 - Fixed during this pass:
   - Launch intro stuck when backend init finished after the 2.1 s minimum
     (`launch_intro.dart` never called `_maybeEnter` again once `booted` was set).
@@ -114,10 +118,20 @@ workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
     on another port; fixed in `velora_api/__main__.py`.
   - Voice Lab filter tabs wrapped and clipped (`Refere nce`); segmented tab
     labels now stay on one line.
-- Not exercised in the UI: form actions on Dialogue Studio, Dubbing Studio,
-  Audio Workshop, Voice Lab import, model download/load buttons, backup/restore,
-  API key actions, audio playback, update check. Those paths are covered by the
-  API tests but were not clicked on the live window.
+- Verified on the live release build: Dubbing Studio full generate flow with
+  VoxCPM2 as the generation model. Engine set to VoxCPM2 (OpenBMB) in Generate,
+  New Import of `sample.mp4` (target English), Transcribe (3 segments),
+  "Dubbing Test Voice" assigned to Speaker 1, Translate Dialogue with provider
+  Manual, then Generate All Segments. The job ran with `model_id: voxcpm2`,
+  VoxCPM2 loaded on CUDA, 3 of 3 segments generated, `voice_applied: true` on
+  all three; drift −0.495 s, −0.239 s, −0.081 s (auto-fit off); status showed
+  `Dubbed`, top bar `Ready · VoxCPM2`, segment player and timeline clips
+  appeared (segment 1 flagged `−0.49 s short`). MP4 export from the UI and
+  audio playback were not clicked.
+- Not exercised in the UI: form actions on Dialogue Studio, Audio Workshop,
+  Voice Lab import, model download/load buttons, backup/restore, API key
+  actions, audio playback, update check. Those paths are covered by the API
+  tests but were not clicked on the live window.
 
 ## Phase 5 — Dialogue Studio: working
 
@@ -224,12 +238,13 @@ Downloaded for local tests (ignored by git): Piper English Lessac medium
 ## Remaining tasks for a release
 
 1. Start the release build on a real clean Windows 11 machine (with the API
-   sidecar and the Visual C++ runtime) before publishing.
-2. Click through the remaining UI actions listed in Phase 4 (dialogue, dubbing,
-   workshop, Voice Lab import, model download, backup/restore, API keys, audio
-   playback) and fix anything found.
-3. Add an installer in `packaging/` that brings the Flutter build, the VC++
-   runtime DLLs and the Python sidecar together.
+   sidecar) before publishing. The VC++ runtime DLLs now travel with the app.
+2. Click through the remaining UI actions listed in Phase 4 (dialogue, dubbing
+   export and playback, workshop, Voice Lab import, model download, backup/
+   restore, API keys) and fix anything found.
+3. Add an installer in `packaging/` that brings the Flutter build and the
+   Python sidecar together (the VC++ DLLs are collected by
+   `packaging/collect-windows.ps1`; an installer can run `VC_redist.x64.exe`).
 4. Optional next tools: pyannote diarization and Argos/local LLM translation with
    real tests.
 5. Create the 0.1.0 tag and GitHub release when ready.

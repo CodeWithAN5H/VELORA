@@ -37,20 +37,24 @@ not verified on the development machine.
   redistribution, so the installer must download weights on demand.
 - **Desktop UI live run.** The final release build was checked on a live window:
   intro, all 8 screens, Developer Hub tabs, Settings tabs, Generate Speech with
-  Piper and Expression Lab A/B on Piper. Dialogues, dubbing import, workshop
-  processing, Voice Lab import, model download, backup/restore, API key actions
-  and audio playback were not clicked in the UI.
+  Piper, Expression Lab A/B on Piper, and the Dubbing Studio generate flow with
+  VoxCPM2 (import, transcribe, voice assign, manual translate, generate all:
+  3 of 3 segments, voice applied, drift −0.495/−0.239/−0.081 s). Dialogue
+  Studio forms, dubbing export and playback, workshop processing, Voice Lab
+  import, model download, backup/restore and API key actions were not clicked
+  in the UI.
 - **Clean-machine check.** Windows Sandbox and WSL are not installed on the dev
   machine, so a real clean Windows 11 test was not possible. A simulated clean
   launch worked: fresh copy of the Release folder in a new folder, fresh empty
-  home, API on a separate port. The exe imports `MSVCP140.dll`, `VCRUNTIME140.dll`
-  and `VCRUNTIME140_1.dll` (Visual C++ 2015–2022 runtime); install that runtime
-  or ship its DLLs with the app. Run the build on a real clean Windows 11 machine
-  before you publish.
+  home, API on a separate port. The Release folder now includes the Visual C++
+  runtime DLLs `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` next
+  to `velora_desktop.exe` (unmodified copies from Visual Studio Build Tools,
+  allowed by the Visual Studio 2022 license terms; see `packaging/README.md`),
+  and `packaging/collect-windows.ps1` collects them into one folder. Run the
+  build on a real clean Windows 11 machine before you publish.
 - **Remaining tools and engines.** Maya 2 Native (Linux only), pyannote
   diarization, Argos Translate, a local LLM translator and Demucs were not
-  installed or tested. Dubbing with VoxCPM2 as the generation model was not run
-  end to end.
+  installed or tested.
 
 ## Versioning
 
