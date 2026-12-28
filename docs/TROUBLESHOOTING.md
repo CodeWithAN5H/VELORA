@@ -56,10 +56,41 @@ The adapter cannot run in this environment. The error `message` and `hint` say w
 | Cause | Fix |
 | --- | --- |
 | `piper-tts` not installed | `pip install -e ".[piper]"` |
-| `voxcpm` or `torch` not installed | `pip install -e ".[voxcpm]"` and a CUDA 12+ PyTorch |
+| `voxcpm` or `torch` not installed | Install a CUDA build of PyTorch (for example `torch==2.9.1+cu128` from the PyTorch cu128 index) and then `pip install voxcpm` |
 | CUDA not available for VoxCPM2 | Run on CPU if the adapter allows it, or fix the GPU driver |
 | Out of GPU memory | Close other GPU apps, unload the current model, or use a smaller model |
 | Maya on Windows | Maya 2 Native requires Linux. Use VoxCPM2 or Piper on Windows |
+
+## VoxCPM2 load crashes or takes a long time
+
+- On Windows with torch 2.9.1 + safetensors 0.8.0, the default mmap load of
+  `model.safetensors` crashed with an access violation inside safetensors. The
+  VELORA adapter now loads the file with the safetensors `pread` backend and
+  calls the model with `optimize=False`. Keep that patch if you upgrade.
+- Expect a slow first load: about 104 s on the dev machine (RTX 3060, 16 GB RAM)
+  because the 4.62 GB checkpoint is read from disk and moved to CUDA. Close other
+  large apps if RAM is low.
+- `torchcodec 1.0.0` (pulled in by `voxcpm`) fails to import its DLL with torch
+  2.9.1. VoxCPM2 generation does not use it; the error is harmless unless another
+  feature imports torchcodec.
+- The first generation after load is slower (warm-up). On the dev machine a
+  4-second line took 29.9 s first, then 7.2 s and 18.3 s for later lines.
+
+## faster-whisper transcription fails to open the audio file
+
+Older code passed the file path straight to faster-whisper, which used PyAV.
+With newer PyAV wheels this raised `TypeError: open() got an unexpected keyword
+argument 'metadata_errors'`. The VELORA adapter now decodes the extracted WAV
+itself and passes a float32 numpy array to the model. Update to this build if
+model loading fails with that error.
+
+## Dubbing generation ignores my voice profile
+
+Piper and other non-cloning models cannot clone a voice. The segment is still
+generated with the model's default voice, and the timing record contains
+`voice_applied: false` and a `voice_note` that explains why. Use VoxCPM2 for
+cloning. On a cloning model, a segment with no `voice_id` returns a
+`validation_error` with a hint.
 
 ## Generation fails with `audio_processing_error`
 
@@ -91,9 +122,11 @@ Usually FFmpeg is missing or cannot read the file.
 ## `flutter build windows` fails
 
 Error about Visual Studio or CMake means the C++ build tools are missing. Install
-Visual Studio Build Tools with "Desktop development with C++". The development
-machine did not have them, so the `.exe` build is not verified. `flutter analyze`
-and `flutter test` do not need the C++ tools.
+Visual Studio Build Tools with "Desktop development with C++" (the dev machine
+installed Build Tools 2022 17.14.47 to `D:\VS2022BuildTools` with
+`vs_BuildTools.exe --quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --installPath D:\VS2022BuildTools`).
+The release build then succeeded in about 10.5 minutes. `flutter analyze` and
+`flutter test` do not need the C++ tools.
 
 ## `flutter analyze` exits with code 1
 

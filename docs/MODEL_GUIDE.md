@@ -9,7 +9,7 @@ governed by the upstream license. See [MODEL_LICENSES.md](../MODEL_LICENSES.md).
 | --- | --- | --- | --- | --- | --- |
 | `piper-en-us-lessac-medium` | Piper ONNX (CPU) | `en` | ~63 MB | 0 | Installed, verified end to end |
 | `piper-hi-in-pratham-medium` | Piper ONNX (CPU) | `hi` | ~63 MB | 0 | In catalog, same code path, not tested |
-| `voxcpm2` | VoxCPM2 | 30 languages | ~4.5 GB | ~8 GB | Adapter written, not installed or verified |
+| `voxcpm2` | VoxCPM2 | 30 languages | ~4.62 GB | ~5 GB measured | Installed and verified on the RTX 3060 (CUDA) |
 | `maya2-native` | Maya 2 Native | 12 (English + 11 Indic) | ~5 GB | ~9.2 GB | Adapter written, not verified, Linux only |
 
 The default model is `piper-en-us-lessac-medium`.
@@ -58,20 +58,44 @@ Measured on the development machine (Windows 11, i5-14400F, CPU):
 RTF is generation time divided by audio length. Lower is faster. These numbers
 are one measurement on one machine; your results will differ.
 
-## VoxCPM2 (primary target engine)
+## VoxCPM2 (primary target engine, verified on CUDA)
 
 - Upstream: <https://github.com/OpenBMB/VoxCPM> (Apache-2.0), weights
   `openbmb/VoxCPM2` on Hugging Face.
-- Install (not done on the dev machine):
-  `pip install -e ".[voxcpm]"` and install a CUDA 12+ build of PyTorch.
-- Needs about 8 GB VRAM in BF16. The RTX 3060 12 GB fits the model for
-  inference but not for LoRA fine-tuning (~20 GB per upstream docs).
+- Install on the dev machine: `voxcpm` 2.0.3, `torch` 2.9.1+cu128 and
+  `torchaudio` 2.9.1+cu128 (Python 3.13.5). `voxcpm` pulls `torchcodec` 1.0.0,
+  which is built for a newer torch and fails to import its DLL; VoxCPM2
+  generation does not use it.
+- Weights: 9 files, 4,960,734,425 bytes (4.62 GB), downloaded through the model
+  manager in 387.5 s into `models/voxcpm2`.
+- Measured on the RTX 3060 12 GB (Windows 11, 16 GB RAM, CUDA 12.8, bfloat16):
+
+| Run | Time | Audio | Sample rate | RTF | Notes |
+| --- | --- | --- | --- | --- | --- |
+| Model load | 104.27 s | — | — | — | 4.95 GB torch-allocated VRAM |
+| Basic sentence | 29.88 s | 4.085 s | 48 kHz | 7.28 | First call after load (warm-up included) |
+| Emotion + style instruction | 7.21 s | 2.657 s | 48 kHz | 2.68 | `happy`, intensity 0.8, instruction, pace 1.05 |
+| Zero-shot cloning | 18.28 s | 2.771 s | 48 kHz | 6.55 | Voice profile from an 8.17 s reference |
+| Unload | 0.49 s | — | — | — | torch memory back to 0.01 GB |
+
+  Loudness after mastering: −16.7 LUFS (basic), −17.8 LUFS (expressive).
+  These are single measurements on one machine; generation time depends on the
+  text length and how many audio tokens the model emits.
+- Notes for Windows: the adapter calls the model with `optimize=False` (no
+  `torch.compile`) and loads `model.safetensors` with the safetensors `pread`
+  backend. With the default mmap backend, loading crashed with an access
+  violation inside safetensors when torch 2.9.1 + safetensors 0.8.0 ran on
+  Windows. See `core/velora_core/model_adapters/voxcpm.py`.
+- The upstream project lists Python below 3.13, but load and generation work on
+  Python 3.13.5 here.
+- The RTX 3060 12 GB fits the model for inference, not for LoRA fine-tuning
+  (~20 GB per upstream docs).
 - Capabilities in VELORA: 30 languages (see `VOXCPM2_LANGUAGES` in
   `core/velora_core/model_adapters/catalog.py`), zero-shot cloning, voice
   design, style instructions, emotion control, pace, streaming flag.
 - **This build:** the adapter calls the `voxcpm` package when it is present.
   Without the package and weights, load and generate return `engine_unavailable`
-  with a hint. Inference was not tested.
+  with a hint.
 
 ## Maya 2 Native (Indic specialist)
 

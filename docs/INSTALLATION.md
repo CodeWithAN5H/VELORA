@@ -17,12 +17,17 @@ To add the Piper CPU voice engine and the test tools:
 pip install -e ".[piper,dev]"
 ```
 
-Optional extra groups (not verified in this build):
+Optional extra groups (both verified on the dev machine):
 
 ```bash
 pip install -e ".[voxcpm]"     # VoxCPM2 + torch, needs CUDA 12+
 pip install -e ".[whisper]"    # faster-whisper for dubbing transcription
 ```
+
+For VoxCPM2 on NVIDIA, install a CUDA build of PyTorch first so the extra does not
+pull a CPU-only wheel (the dev machine used `torch==2.9.1+cu128` and
+`torchaudio==2.9.1+cu128` from the PyTorch cu128 index, then `pip install voxcpm`
+with a constraints file pinning both). See [MODEL_GUIDE.md](MODEL_GUIDE.md).
 
 This installs three commands: `velora-api`, `velora` and `velora-mcp`.
 
@@ -97,10 +102,13 @@ The app expects the API at `http://127.0.0.1:8765`. Set `VELORA_API_URL` to use
 another address. Start `velora-api` first, or use the start control in Developer
 Hub if the server command is found.
 
-> On the development machine the Flutter Windows build could not run because
-> Visual Studio C++ Build Tools were missing. `flutter analyze` and
-> `flutter test` passed. Treat the `flutter build windows` command as unverified
-> until you run it on a machine with the build tools.
+> On the development machine the Visual Studio Build Tools 2022 (17.14.47) were
+> installed and `flutter build windows --release` succeeded in 635.5 s. The
+> Release folder is about 32 MB; it contains `velora_desktop.exe`, the Flutter
+> DLL, the plugin DLLs and the `data` folder. The build was started with the API
+> on `127.0.0.1:8765` and stayed responsive with a window titled `velora_desktop`
+> (working set 123.5 MB) before it closed cleanly. The screens were not clicked
+> through.
 
 ## 6. Verify the install
 
@@ -110,8 +118,8 @@ python scripts/smoke_test.py
 ```
 
 If the Piper voice is already in `.smoke-home`, add `--no-download` to the smoke
-test. Expected result of the test suite: 30 passed. Tests that need Piper weights
-are skipped when the weights are missing.
+test. Tests that need Piper weights are skipped when the weights are missing (see
+`PROGRESS.md` for the latest test count).
 
 ## First steps after install
 

@@ -322,3 +322,38 @@ def test_cli_generate_with_piper(piper_home: Path, tmp_path: Path) -> None:
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+
+
+def test_dubbing_generate_with_piper_uses_default_voice(piper_client) -> None:
+    """Dubbing works on a non-cloning model: no voice profile is required and the
+    segment meta records that no cloned voice was applied."""
+    client, _app = piper_client
+    files = {"file": ("clip.wav", make_wav(seconds=1.5), "audio/wav")}
+    imported = client.post("/v1/dubbing/jobs", files=files, data={"target_language": "en"})
+    assert imported.status_code == 201, imported.text
+    did = imported.json()["id"]
+    seg = client.post(
+        f"/v1/dubbing/jobs/{did}/segments",
+        json={"start": 0.0, "end": 1.5, "text": "Hello from the dubbing studio.", "speaker": "Speaker 1"},
+    ).json()
+    seg_id = seg.get("id") or (seg.get("segment") or {}).get("id")
+    assert seg_id
+
+    started = client.post(f"/v1/dubbing/jobs/{did}/generate", json={"model_id": MODEL_ID, "auto_fit": False})
+    assert started.status_code == 202, started.text
+    job = wait_job_http(client, started.json()["id"], timeout=240)
+    assert job["status"] == "completed", job
+    result = job["result"]
+    assert result["errors"] == [], result
+    assert len(result["generated"]) == 1
+    timing = result["generated"][0]["timing"]
+    assert timing["voice_applied"] is False
+    assert timing["generated_duration"] > 0.3
+
+    detail = client.get(f"/v1/dubbing/jobs/{did}").json()
+    row = next(s for s in detail["segments"] if s["id"] == seg_id)
+    assert row["status"] == "ready" and row["audio_asset_id"]
+
+    mix = client.post(f"/v1/dubbing/jobs/{did}/mix", params={"original_gain_db": -12})
+    assert mix.status_code == 200, mix.text
+    assert mix.json()["status"] == "mixed"

@@ -13,7 +13,7 @@ import numpy as np
 
 from ..audio import ffmpeg, processor, spectrum, wav
 from ..config import StorageManager
-from ..errors import CapabilityError, ConflictError, NotFoundError, ValidationError
+from ..errors import AudioProcessingError, CapabilityError, ConflictError, NotFoundError, ValidationError
 from ..expression import build_instruction, get_emotion, validate_controls
 from ..model_adapters import SynthesisRequest
 from ..model_manager import ModelManager
@@ -24,6 +24,13 @@ from .jobs import JobContext, JobManager
 
 log = logging.getLogger("velora.generation")
 
+_VIDEO_TYPES = {
+    ".mp4": "video/mp4",
+    ".mkv": "video/x-matroska",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".avi": "video/x-msvideo",
+}
 CUE_RE = re.compile(r"\[([^\]]+)\]")
 PAUSE_RE = re.compile(r"^(?:pause|silence)(?:\s+([0-9]*\.?[0-9]+)\s*(ms|s))?$", re.I)
 BREATH_PAUSE_MS = 250
@@ -175,10 +182,23 @@ class GenerationService:
         return row
 
     def _register_asset(self, path: Path, *, source: str, job_id: str | None = None, meta: dict[str, Any] | None = None) -> dict[str, Any]:
-        samples, sr = wav.load_audio(path)
-        mono = wav.to_mono(samples)
+        suffix = path.suffix.lower()
+        if suffix in _VIDEO_TYPES:
+            # Dubbing exports are video files, not audio: read their metadata with FFprobe.
+            try:
+                media = ffmpeg.probe(path)
+            except Exception as exc:  # noqa: BLE001
+                raise AudioProcessingError(f"Cannot read media file {path.name}: {exc}") from exc
+            duration = round(float(media.get("duration") or 0.0), 3)
+            sr = int(media.get("sample_rate") or 0)
+            channels = int(media.get("channels") or 0)
+        else:
+            samples, sr = wav.load_audio(path)
+            mono = wav.to_mono(samples)
+            duration = round(len(mono) / float(sr), 3)
+            channels = 1 if samples.ndim == 1 else int(samples.shape[1])
         asset_id = new_id("asset")
-        stored_name = f"{asset_id}{path.suffix.lower()}"
+        stored_name = f"{asset_id}{suffix}"
         target = self.storage.dir("generated") / stored_name
         if path.resolve() != target.resolve():
             shutil.move(str(path), str(target))
@@ -187,9 +207,9 @@ class GenerationService:
             "path": stored_name,
             "filename": path.name,
             "media_type": _media_type(target.suffix),
-            "duration": round(len(mono) / float(sr), 3),
+            "duration": duration,
             "sample_rate": sr,
-            "channels": 1 if samples.ndim == 1 else int(samples.shape[1]),
+            "channels": channels,
             "size_bytes": target.stat().st_size,
             "source": source,
             "job_id": job_id,
@@ -479,4 +499,5 @@ def _media_type(suffix: str) -> str:
         ".mp3": "audio/mpeg",
         ".flac": "audio/flac",
         ".ogg": "audio/ogg",
+        **_VIDEO_TYPES,
     }.get(suffix.lower(), "application/octet-stream")

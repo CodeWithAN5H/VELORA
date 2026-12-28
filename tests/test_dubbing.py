@@ -78,18 +78,30 @@ def test_dubbing_manual_translate_copies_source(client) -> None:
     assert row["translated_text"] == "Good evening."
 
 
-def test_dubbing_missing_engine_reports_clearly(client) -> None:
+def test_dubbing_missing_engine_reports_clearly(client, monkeypatch) -> None:
+    # Force the "engine not installed" state so the test never downloads a Whisper model,
+    # no matter whether faster-whisper is installed in this environment.
+    from velora_core.dubbing.adapters import FasterWhisperTranscriber
+
+    monkeypatch.setattr(FasterWhisperTranscriber, "available", lambda self: (False, "Python package 'faster-whisper' is not installed."))
     did = _import_dub(client).json()["id"]
     r = client.post(f"/v1/dubbing/jobs/{did}/transcribe", json={"model_size": "tiny"})
-    # faster-whisper is optional: either the request is rejected or the job fails with a hint.
-    assert r.status_code in (202, 400, 409, 503)
-    if r.status_code == 202:
-        from conftest import wait_job_http
+    assert r.status_code == 202, r.text
+    from conftest import wait_job_http
 
-        job = wait_job_http(client, r.json()["id"], timeout=30)
-        if job["status"] != "completed":
-            assert job["error"]["message"]
-            assert job["status"] == "failed"
+    job = wait_job_http(client, r.json()["id"], timeout=30)
+    assert job["status"] == "failed"
+    assert "faster-whisper" in job["error"]["message"]
+
+
+def test_dubbing_extract_and_preview_paths(client) -> None:
+    did = _import_dub(client).json()["id"]
+    extracted = client.post(f"/v1/dubbing/jobs/{did}/extract")
+    assert extracted.status_code == 200, extracted.text
+    assert extracted.json()["status"] == "audio_extracted"
+    assert (client.app.state.velora.dubbing.workdir(did) / "source_audio.wav").exists()
+    # A WAV import has no video frame, so preview honestly returns 404.
+    assert client.get(f"/v1/dubbing/jobs/{did}/preview").status_code == 404
 
 
 def test_dubbing_export_requires_segments(client) -> None:

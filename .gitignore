@@ -71,6 +71,7 @@ models/
 backups/
 *.zip
 !design/**/*
+.local/
 .smoke-home/
 .pytest-velora/
 .velora-home/

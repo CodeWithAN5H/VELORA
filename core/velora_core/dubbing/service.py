@@ -161,14 +161,15 @@ class DubbingService:
     def source_file(self, dubbing_id: str) -> Path:
         row = self._row(dubbing_id)
         rel = Path(row["source_path"])
-        return ensure_within(self.storage.dir("projects") / rel, self.storage.dir("projects"))
+        # source_path is stored as "<dubbing_id>/source.<ext>" relative to workdir().
+        return ensure_within(self.storage.dir("projects") / "dubbing" / rel, self.storage.dir("projects"))
 
     def preview_path(self, dubbing_id: str) -> Path | None:
         row = self._row(dubbing_id)
         preview = row["meta"].get("preview")
         if not preview:
             return None
-        path = ensure_within(self.storage.dir("projects") / preview, self.storage.dir("projects"))
+        path = ensure_within(self.storage.dir("projects") / "dubbing" / preview, self.storage.dir("projects"))
         return path if path.exists() else None
 
     def list(self, limit: int = 50) -> list[dict[str, Any]]:
@@ -454,17 +455,32 @@ class DubbingService:
         text = (seg.get("translated_text") or seg.get("source_text") or "").strip()
         if not text:
             raise ValidationError("Segment has no text to synthesize.")
-        if not seg.get("voice_id"):
+        # The target model decides whether a voice profile can be used: applying a
+        # profile needs zero-shot cloning. Non-cloning models (Piper) speak with their
+        # own default voice, and the segment meta says so instead of failing.
+        adapter = self.generation.models.ensure_loaded(model_id)
+        caps = adapter.spec.capabilities
+        voice = None
+        voice_note = None
+        use_voice = False
+        if seg.get("voice_id"):
+            voice = self.generation.voices.get(seg["voice_id"])
+            use_voice = bool(caps.zero_shot_cloning)
+            if not use_voice:
+                voice_note = (
+                    f"Voice profile '{voice['name']}' was not applied: {adapter.spec.name} does not "
+                    "support zero-shot voice cloning. The model's default voice was used."
+                )
+        elif caps.zero_shot_cloning:
             raise ValidationError(
                 f"Segment speaker '{seg.get('speaker')}' has no voice assigned.",
                 hint="Assign a voice profile to the speaker before generating.",
             )
-        voice = self.generation.voices.get(seg["voice_id"])
         req = SpeechRequest(
             text=text,
-            model_id=model_id,
-            voice_id=seg["voice_id"],
-            language=job_row.get("target_language") or voice.get("language") or "en",
+            model_id=adapter.spec.id,
+            voice_id=seg["voice_id"] if use_voice else None,
+            language=job_row.get("target_language") or (voice.get("language") if voice else None) or "en",
             emotion=seg.get("emotion") or "neutral",
             instruction=seg.get("instruction") or None,
             auto_master=False,
@@ -504,7 +520,10 @@ class DubbingService:
             "drift": drift,
             "tempo": tempo_applied,
             "on_sync": abs(drift) <= 0.25,
+            "voice_applied": use_voice,
         }
+        if voice_note:
+            meta["timing"]["voice_note"] = voice_note
         self.db.update(
             "dubbing_segments",
             segment_id,

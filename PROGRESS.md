@@ -1,24 +1,29 @@
 # VELORA Development Progress
 
-Last updated: 2026-12-28 · Version 0.1.0
+Last updated: 2026-12-29 · Version 0.1.0
 
 This file records what is implemented and what was actually tested. Only
 measured facts are listed. "Implemented, not verified" means the code exists but
 the required tool or model was not available on the development machine.
 
 Development machine: Windows 11, Intel Core i5-14400F, NVIDIA RTX 3060 12 GB,
-16 GB RAM, Python 3.13.5, Flutter 3.50.4, FFmpeg 6.1.1. Visual Studio C++ Build
-Tools are not installed.
+16 GB RAM, Python 3.13.5, Flutter 3.50.4, FFmpeg 6.1.1. Visual Studio Build
+Tools 2022 (17.14.47) are installed at `D:\VS2022BuildTools`.
 
-## Phase 0 — Repository and foundation: partial
+All caches, weights and scripts used for local checks live in `.local/` on the
+workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
+`.local/vox-home` (VoxCPM2), `.local/dub-home`, `.local/tmp`, `.local/pip-cache`.
+
+## Phase 0 — Repository and foundation: done
 
 - Done: repository connected to `https://github.com/CodeWithAN5H/VELORA`
   (remote `origin`), design inspected in `design/`, Python venv and Flutter SDK
   checked, dependency groups defined in `pyproject.toml`, license files written.
-- Not done: public push to GitHub (awaiting user decision).
-- Blocker: no Visual Studio C++ Build Tools → no Windows `.exe` build.
+- Done: commit `1d99743` pushed to `origin/main`; remote `refs/heads/main`
+  matched local HEAD.
+- Done: Visual Studio Build Tools 2022 installed to `D:\VS2022BuildTools`.
 
-## Phase 1 — Core inference engine: working with Piper on CPU
+## Phase 1 — Core inference engine: working with Piper and VoxCPM2
 
 - Done: engine package, adapter interface, model catalog, model manager
   (download with progress/cancel, verification, load/unload, GPU probe),
@@ -26,22 +31,28 @@ Tools are not installed.
   pipeline, SQLite storage.
 - Verified: Piper English model load and generation through the API and CLI
   (`tests/test_piper_generation.py`, `scripts/smoke_test.py`).
-- Implemented, not verified: VoxCPM2 adapter, Maya 2 Native adapter. Packages
-  and weights are not installed. Loading them reports `engine_unavailable` with
-  a hint.
-- Not verified: CUDA inference on any engine. `nvidia-smi` GPU probing exists.
+- Verified: VoxCPM2 on the RTX 3060 through the engine API (see Measured
+  results and `docs/MODEL_GUIDE.md`). Installed: `voxcpm` 2.0.3,
+  `torch` 2.9.1+cu128, `torchaudio` 2.9.1+cu128. Weights 4.62 GB downloaded
+  through the model manager.
+- Fixed on the way: `core/velora_core/model_adapters/voxcpm.py` now loads
+  `model.safetensors` with the safetensors `pread` backend and calls the model
+  with `optimize=False`. The default mmap load crashed with an access violation
+  on Windows with torch 2.9.1 + safetensors 0.8.0.
+- Implemented, not verified: Maya 2 Native adapter (Linux only, not available on
+  Windows).
 
-## Phase 2 — Voice cloning: implemented, partially verified
+## Phase 2 — Voice cloning: verified with VoxCPM2
 
 - Done: reference import, quality check (duration, SNR, clipping, silence),
   voice profiles and extra references, waveform, preview job, delete, zero-shot
   clone profile (`POST /v1/voices/clone`).
 - Verified: import, validation messages, metadata update, preview on Piper,
-  delete. Clone profile creation is tested with Piper.
-- Not verified: actual zero-shot cloning audio output (needs a cloning model
-  such as VoxCPM2).
+  delete, clone profile creation.
+- Verified: real zero-shot cloning output with VoxCPM2 on CUDA: 18.28 s for
+  2.771 s of 48 kHz audio (RTF 6.55) from an 8.17 s reference.
 
-## Phase 3 — Expression engine: implemented, verified where supported
+## Phase 3 — Expression engine: verified where supported
 
 - Done: 9 emotion presets, intensity, delivery instructions, style presets,
   pace, pause and breath cues, emphasis cue, capability-based control list.
@@ -49,17 +60,29 @@ Tools are not installed.
   measurement); capability rejection on Piper for emotion, instruction, cloning,
   emphasis. On Piper only pace and pause cues take effect, and the UI/API expose
   only those.
-- Not verified: emotion and style effects with VoxCPM2 (not installed).
+- Verified: emotion + instruction with VoxCPM2 (`happy`, intensity 0.8,
+  instruction, pace 1.05) completed in 7.21 s for 2.657 s of 48 kHz audio. The
+  audio was not judged by ear; only time, rate, loudness and duration were
+  measured.
 
-## Phase 4 — Desktop application: code complete, checks pass, not run on screen
+## Phase 4 — Desktop application: release build works
 
 - Done: launch intro with real backend checks and failure recovery, shell with
   sidebar and top bar, and 8 screens (Generate, Voice Lab, Expression Lab,
   Dialogue Studio, Dubbing Studio, Audio Workshop, Developer Hub, Settings), API
   client with WebSocket events, audio playback, theme and widgets from `design/`.
-- Verified: `flutter analyze` → 0 errors and 0 warnings (42 info-level lints, mostly a Flutter 3.50 `material.dart` deprecation notice); `flutter test` → 2 passed.
-- Not verified: live window run. No Windows build (missing C++ build tools).
-- Known gap: UI was not clicked through against a running backend.
+- Verified: `flutter analyze` → 0 errors and 0 warnings (42 info-level lints,
+  mostly a Flutter 3.50 `material.dart` deprecation notice); `flutter test` → 2
+  passed.
+- Verified: `flutter build windows --release` → exit 0 in 635.5 s,
+  `apps/desktop/build/windows/x64/runner/Release/velora_desktop.exe` (Release
+  folder about 32 MB, plugin DLLs and `data/` present).
+- Verified: launch check with `velora-api` on `127.0.0.1:8765` and home
+  `.local/launch-home`: process alive, responding, window title `velora_desktop`,
+  main window handle created, working set 123.5 MB, API health `ok`, closed
+  cleanly.
+- Known gap: the UI was not clicked through screen by screen against the running
+  backend.
 
 ## Phase 5 — Dialogue Studio: working
 
@@ -72,10 +95,10 @@ Tools are not installed.
 
 - Done: REST API under `/v1` with OpenAPI, WebSocket `/v1/ws`, auth modes with
   PBKDF2 keys and bootstrap, Python SDK, CLI, MCP server (12 tools), request logs.
-- Verified: 30 pytest tests pass, including live-server tests for SDK, CLI
+- Verified: pytest suite passes, including live-server tests for SDK, CLI
   subprocess and MCP stdio, and auth mode tests.
 
-## Phase 7 — Dubbing Studio: pipeline implemented, tool-dependent steps not verified
+## Phase 7 — Dubbing Studio: pipeline verified end to end with faster-whisper + Piper
 
 - Done: import and probe, preview frame, audio extraction, transcription job
   (faster-whisper adapter), diarization (pyannote adapter + single-speaker
@@ -83,11 +106,26 @@ Tools are not installed.
   segment editing, speaker-to-voice mapping, per-segment and batch generation
   with optional tempo fit (0.75x–1.35x, pitch kept), mix with lowered original,
   SRT/VTT subtitles with edit/save, MP4/audio export.
-- Verified: import, extract, missing-tool errors, manual segments, voice
-  assignment, export-before-generate error, subtitles, on WAV input
-  (`tests/test_dubbing.py`).
-- Not verified: real transcription, diarization, translation and video export;
-  those tools are not installed and no video fixture was tested.
+- Verified with unit/API tests (`tests/test_dubbing.py`, 5 passed;
+  `tests/test_piper_generation.py`, 6 passed): import, extract, preview path,
+  missing-tool errors, manual segments, voice assignment, export-before-generate
+  error, subtitles, non-cloning dubbing generation with default voice.
+- Verified by hand on a real 8.17 s MP4 (640×360, h264 + AAC, one English
+  speaker; fixture in `.local/dubbing-fixture`): see Measured results.
+- Fixed on the way:
+  - dubbing source/preview paths used `projects/<id>/...` instead of
+    `projects/dubbing/<id>/...`;
+  - faster-whisper now gets float32 audio from the extracted WAV instead of a
+    path (newer PyAV raised `TypeError: open() got an unexpected keyword
+    argument 'metadata_errors'`);
+  - `PyannoteDiarizer.available()` no longer crashes when `pyannote` is absent;
+  - non-cloning models (Piper) generate dubbing segments with their default
+    voice and record `voice_applied: false` and `voice_note` in the segment
+    timing meta;
+  - video exports register as assets through FFprobe instead of WAV decoding.
+- Not verified: pyannote diarization (not installed), Argos and local LLM
+  translation (not tested; translation was manual), dubbing generation with
+  VoxCPM2.
 - Not implemented: stem separation (Demucs), lip sync.
 
 ## Phase 8 — Voice training: dataset tools only
@@ -100,14 +138,29 @@ Tools are not installed.
 ## Phase 9 — Optimization and release: partial
 
 - Done: tests, smoke test, docs, license files, changelog, error handling review,
-  backup/restore tests, storage override test, `.gitignore` review.
-- Not done: Windows installer, release build, GitHub release, manual UI pass.
+  backup/restore tests, storage override test, `.gitignore` review (`.local/`
+  added).
+- Not done: Windows installer, GitHub release/tag, manual screen-by-screen UI
+  pass.
 
 ## Measured results
 
 | Check | Result | Date |
 | --- | --- | --- |
-| `pytest -q` | 30 passed in 35.52 s | 2026-12-28 |
+| `flutter build windows --release` | exit 0 in 635.5 s; Release folder 32 MB | 2026-12-29 |
+| Desktop launch check | responding window `velora_desktop`, working set 123.5 MB, API `ok`, closed cleanly | 2026-12-29 |
+| VoxCPM2 download | 9 files, 4,960,734,425 bytes (4.62 GB) in 387.5 s | 2026-12-29 |
+| VoxCPM2 load (RTX 3060, CUDA, bfloat16) | 104.27 s; 4.95 GB torch-allocated VRAM | 2026-12-29 |
+| VoxCPM2 basic speech | 29.88 s for 4.085 s audio (48 kHz), RTF 7.28, −16.7 LUFS (first call) | 2026-12-29 |
+| VoxCPM2 emotion + instruction | 7.21 s for 2.657 s audio, RTF 2.68, −17.8 LUFS | 2026-12-29 |
+| VoxCPM2 zero-shot cloning | 18.28 s for 2.771 s audio, RTF 6.55 | 2026-12-29 |
+| VoxCPM2 unload | 0.49 s; torch memory 0.01 GB | 2026-12-29 |
+| Dubbing e2e MP4: import / extract / preview | 4.35 s / 2.26 s / 25,198 bytes | 2026-12-29 |
+| Dubbing e2e: transcribe (faster-whisper `small`) | 29.9 s; 3 segments; language `en`, prob 1.0 | 2026-12-29 |
+| Dubbing e2e: diarize | 1.98 s; single-speaker fallback | 2026-12-29 |
+| Dubbing e2e: generate (Piper, 3 segments) | 47.87 s; drift +0.346 / −0.456 / +0.023 s; `voice_applied: false` | 2026-12-29 |
+| Dubbing e2e: mix / subtitles / export | 3.33 s / 246 chars / 7.31 s → 371,111 bytes, 8.08 s MP4 (h264 + AAC 48 kHz mono + mov_text) | 2026-12-29 |
+| `pytest -q` | 32 passed in 118.40 s | 2026-12-29 |
 | `scripts/smoke_test.py --no-download` | Piper load 2.87 s; 2.935 s audio; 48 kHz WAV; RTF 0.31; −17.3 LUFS | 2026-12-29 (local time) |
 | `flutter analyze` | 0 errors, 0 warnings, 42 info-level lints (exit code 1 because of the info lints) | 2026-12-28 |
 | `flutter test` | 2 passed | 2026-12-28 |
@@ -117,20 +170,24 @@ Tools are not installed.
 Installed in `.venv`: fastapi 0.169.1, uvicorn 0.58.0, pydantic 2.14.4,
 pydantic-settings 2.16.4, python-multipart 0.0.37, httpx 0.29.0, pytest 9.2.0,
 pytest-asyncio 1.5.0, soundfile 0.14.0, numpy 2.5.5, piper-tts 1.9.2,
-onnxruntime 1.32.0.
+onnxruntime 1.32.0, faster-whisper 1.2.1, torch 2.9.1+cu128, torchaudio
+2.9.1+cu128, voxcpm 2.0.3 (plus funasr 1.5.0, transformers 5.27.1, modelscope
+1.40.3, gradio 6.34.0, torchcodec 1.0.0).
 
-Not installed: faster-whisper, torch, voxcpm, pyannote.audio, argostranslate,
-demucs, maya3.
+Not installed: pyannote.audio, argostranslate, demucs, maya3.
 
 Downloaded for local tests (ignored by git): Piper English Lessac medium
-(~63 MB) in `.smoke-home/models/piper-en-us-lessac-medium`.
+(~63 MB) in `.smoke-home/models/piper-en-us-lessac-medium`; faster-whisper
+`small` in `.local/hf`; VoxCPM2 (4.62 GB) in `.local/vox-home/models/voxcpm2`.
 
 ## Remaining tasks for a release
 
-1. Install Visual Studio C++ Build Tools and run `flutter build windows --release`.
-2. Do a manual desktop pass on a live window and fix any UI issues found.
-3. Decide on push to GitHub and create the 0.1.0 tag and release.
-4. Optional next engines: install `voxcpm` + torch and verify VoxCPM2 on the RTX
-   3060; install faster-whisper and test dubbing transcription and video export.
-5. Add an installer in `packaging/` that brings the Flutter build and the Python
+1. Do a manual desktop pass screen by screen on the live release build and fix
+   any UI issues found.
+2. Start the release build on a clean Windows 11 machine (with the API sidecar)
+   before publishing.
+3. Add an installer in `packaging/` that brings the Flutter build and the Python
    sidecar together.
+4. Optional next tools: pyannote diarization and Argos/local LLM translation with
+   real tests; dubbing generation with VoxCPM2.
+5. Create the 0.1.0 tag and GitHub release when ready.

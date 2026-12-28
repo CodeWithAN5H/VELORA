@@ -58,8 +58,9 @@ class VoxCPMAdapter(ModelAdapter):
                     "VoxCPM2 weights were not found on disk.",
                     hint="Download the model from the Models section first.",
                 )
+            self._patch_safetensors_loader()
             self._model = VoxCPM.from_pretrained(
-                str(self.model_dir), load_denoiser=False, device=device, local_files_only=True
+                str(self.model_dir), load_denoiser=False, device=device, local_files_only=True, optimize=False
             )
             self.device = device
             self._loaded = True
@@ -73,6 +74,35 @@ class VoxCPMAdapter(ModelAdapter):
                     hint="Close other GPU apps, or unload the current model and try again.",
                 ) from exc
             raise ModelLoadError(f"Failed to load VoxCPM2: {exc}") from exc
+
+    @staticmethod
+    def _patch_safetensors_loader() -> None:
+        """Load the 4.3 GB VoxCPM2 checkpoint with ``pread`` instead of ``mmap``.
+
+        On Windows with torch 2.9 + safetensors 0.8, the default mmap path crashes with
+        an access violation inside ``load_file`` when a CUDA model already exists in the
+        same process. The ``pread`` backend reads the same file without the crash.
+        """
+        import sys
+
+        try:
+            import safetensors.torch as st
+        except Exception:  # noqa: BLE001
+            return
+        current = getattr(st, "load_file", None)
+        if current is None or getattr(current, "_velora_pread", False):
+            return
+        original = current
+
+        def load_file_pread(filename, device="cpu", *, backend="pread"):
+            return original(filename, device, backend=backend)
+
+        load_file_pread._velora_pread = True  # type: ignore[attr-defined]
+        st.load_file = load_file_pread
+        for name in ("voxcpm.model.voxcpm2", "voxcpm.model.voxcpm"):
+            module = sys.modules.get(name)
+            if module is not None and hasattr(module, "load_file"):
+                module.load_file = load_file_pread
 
     def unload(self) -> None:
         self._model = None

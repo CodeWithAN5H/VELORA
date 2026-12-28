@@ -4,6 +4,48 @@ All notable changes to VELORA are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] — 2026-12-29
+
+### Added
+
+- Windows release build: Visual Studio Build Tools 2022 (17.14.47) installed at
+  `D:\VS2022BuildTools`; `flutter build windows --release` succeeds (635.5 s)
+  and the `velora_desktop.exe` release build starts with a responsive window.
+- VoxCPM2 verified on the RTX 3060 (CUDA, bfloat16) through the engine API:
+  load 104.3 s, about 4.95 GB torch-allocated VRAM, basic speech, emotion and
+  style instruction, zero-shot cloning and unload.
+- faster-whisper 1.2.1 verified with dubbing transcription (`small` model).
+- Dubbing pipeline verified end to end on a real MP4: import, extract, preview,
+  transcribe, generate with Piper, mix, subtitles and MP4 export (h264 + AAC
+  48 kHz mono + mov_text subtitle track).
+
+### Fixed
+
+- Dubbing extraction and preview resolved `projects/<id>/...` instead of
+  `projects/dubbing/<id>/...`, so extract, preview, mix and export failed.
+- faster-whisper transcription passed the file path to newer PyAV, which raised
+  `TypeError: open() got an unexpected keyword argument 'metadata_errors'`.
+  The adapter now decodes the extracted WAV and passes float32 samples.
+- `PyannoteDiarizer.available()` raised `ModuleNotFoundError` when pyannote was
+  absent; diarization in `auto` mode now falls back to one speaker.
+- Dubbing generation with a non-cloning model (Piper) failed with a capability
+  error even when a voice was assigned. It now uses the model's default voice
+  and records `voice_applied: false` and a `voice_note` in the segment timing.
+- Video exports failed asset registration because the file was decoded as WAV.
+  Video files are now probed with FFprobe and registered with video media
+  types.
+- VoxCPM2 load crashed with an access violation on Windows with torch 2.9.1 +
+  safetensors 0.8.0. The adapter now loads with the safetensors `pread` backend
+  and calls the model with `optimize=False`.
+
+### Changed
+
+- `.gitignore` ignores the local `.local/` working folder.
+- Tests: 32 pytest tests pass (118.4 s); `test_dubbing.py` covers
+  extract/preview paths and the missing-engine path; `test_piper_generation.py`
+  covers dubbing generation with the default voice.
+- Docs updated with the measured results and the remaining gaps.
+
 ## [0.1.0] — 2026-12-28
 
 First working build. Verified on Windows 11 with Python 3.13.5 and Flutter 3.50.4.
@@ -68,12 +110,15 @@ First working build. Verified on Windows 11 with Python 3.13.5 and Flutter 3.50.
 
 ### Known limitations
 
-- Windows `.exe` and installer were not built on the development machine because
-  Visual Studio C++ Build Tools are not installed. `flutter analyze` and
-  `flutter test` pass.
-- VoxCPM2, Maya 2 Native, faster-whisper, pyannote, Argos and Demucs are not
-  installed or verified on the development machine. Their adapters report
-  unavailability instead of faking results.
+- At first build: no Windows `.exe` and no installer because Visual Studio C++
+  Build Tools were not installed. `flutter analyze` and `flutter test` pass.
+  (The release build was made in the Unreleased section above; the installer is
+  still missing.)
+- At first build: VoxCPM2, Maya 2 Native, faster-whisper, pyannote, Argos and
+  Demucs were not installed or verified on the development machine. Their
+  adapters report unavailability instead of faking results. (VoxCPM2 and
+  faster-whisper are verified in the Unreleased section above; Maya, pyannote,
+  Argos and Demucs are still not installed.)
 - Fine-tuning execution is not enabled; datasets are validated and exported as
   JSONL manifests only.
 - The desktop UI was checked with `flutter analyze`, `flutter test` and the API

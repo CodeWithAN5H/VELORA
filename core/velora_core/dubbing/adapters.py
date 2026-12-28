@@ -31,7 +31,10 @@ class TranscriptionAdapter(ABC):
 
     @abstractmethod
     def transcribe(self, audio_path: str, language: str | None = None, word_timestamps: bool = False) -> dict[str, Any]:
-        """Return {'language', 'language_probability', 'segments': [{start, end, text}]}"""
+        """Return {'language', 'language_probability', 'segments': [{start, end, text}]}
+
+        Implementations receive a path to a 16 kHz mono WAV file.
+        """
 
 
 class FasterWhisperTranscriber(TranscriptionAdapter):
@@ -74,8 +77,17 @@ class FasterWhisperTranscriber(TranscriptionAdapter):
         if not ok:
             raise EngineUnavailableError(reason, hint="Install faster-whisper to enable transcription.")
         model = self._load()
+        # Decode with VELORA's own audio loader (soundfile + FFmpeg) and pass a 16 kHz
+        # mono float32 array. This avoids PyAV version differences in faster-whisper's
+        # own file decoder.
+        from ..audio.wav import load_audio, to_mono
+
+        samples, sr = load_audio(audio_path, target_sr=16000)
+        if sr != 16000:
+            raise EngineUnavailableError(f"Transcription needs 16 kHz audio, got {sr} Hz.")
+        audio_input = to_mono(samples).astype("float32", copy=False)
         segments_iter, info = model.transcribe(
-            audio_path,
+            audio_input,
             language=None if language in (None, "", "auto") else language,
             word_timestamps=word_timestamps,
             vad_filter=True,
@@ -141,7 +153,13 @@ class PyannoteDiarizer(DiarizationAdapter):
         self.token = token or os.environ.get("HF_TOKEN")
 
     def available(self) -> tuple[bool, str]:
-        if importlib.util.find_spec("pyannote.audio") is None:
+        try:
+            # find_spec on a dotted name imports the parent package and raises
+            # ModuleNotFoundError when the parent is missing.
+            found = importlib.util.find_spec("pyannote.audio") is not None
+        except ModuleNotFoundError:
+            found = False
+        if not found:
             return False, "Optional package 'pyannote.audio' is not installed."
         if not self.token:
             return False, "Set HF_TOKEN to use pyannote speaker diarization."

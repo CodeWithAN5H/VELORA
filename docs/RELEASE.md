@@ -6,27 +6,28 @@ not verified on the development machine.
 ## What is ready
 
 - Python engine, API, SDK, CLI and MCP server: installable with `pip install -e .`.
-- Tests: 30 pytest tests pass on the development machine (see `PROGRESS.md`).
+- Tests: pytest suite passes on the development machine (see `PROGRESS.md`).
 - Flutter desktop app: `flutter analyze` reports 0 errors and 0 warnings (42
   info-level lints, exit code 1) and `flutter test` passes 2 tests.
+- **Windows release build:** Visual Studio Build Tools 2022 (17.14.47) were
+  installed on the dev machine at `D:\VS2022BuildTools`, and
+  `flutter build windows --release` succeeded (635.5 s).
+  Output: `apps\desktop\build\windows\x64\runner\Release\` (about 32 MB).
+  Launch check: started with `velora-api` on `127.0.0.1:8765`, stayed
+  responsive with a window titled `velora_desktop` (working set 123.5 MB),
+  API health `ok`, closed cleanly.
+- **VoxCPM2 on CUDA:** installed and verified through the engine on the
+  RTX 3060: load 104.3 s, about 4.95 GB torch-allocated VRAM, basic speech,
+  emotion/style controls, zero-shot cloning and unload (timings in
+  `PROGRESS.md`).
+- **Dubbing with faster-whisper:** verified end to end on an 8.17 s MP4:
+  transcribe, generate with Piper, mix, subtitles and MP4 export (h264 + AAC +
+  mov_text).
 - License and notice files: `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`,
   `MODEL_LICENSES.md`.
 - Docs in `docs/` and `PROGRESS.md`.
 
 ## What is not verified yet
-
-- **Windows desktop build.** The development machine has no Visual Studio C++
-  Build Tools (`vswhere.exe` is missing), so `flutter build windows` could not
-  run. Build it on a machine with the C++ workload before release:
-
-  ```powershell
-  cd apps\desktop
-  flutter pub get
-  flutter build windows --release
-  ```
-
-  Output: `apps\desktop\build\windows\x64\runner\Release\`. Check that it starts
-  on a clean Windows 11 machine.
 
 - **Windows installer.** No installer script exists in `packaging/` yet. A
   future setup can bundle the Flutter release folder, the Python sidecar
@@ -34,10 +35,15 @@ not verified on the development machine.
   `LICENSE`, `NOTICE` and license files. Do not bundle model weights unless
   their licenses allow it; the current model licenses do not clearly permit
   redistribution, so the installer must download weights on demand.
-- **Desktop UI live run.** The UI was not clicked through on a live window.
-  Do a manual pass before you tag a release.
-- **GPU engines and dubbing tools.** VoxCPM2, Maya 2 Native, faster-whisper,
-  pyannote, Argos Translate and Demucs were not installed or tested.
+- **Desktop UI live run.** The release build was started and checked for a
+  created, responding window and API connection, but the screens were not
+  clicked through. Do a manual pass before you tag a release.
+- **Clean-machine check.** The release build has not been started on a clean
+  Windows 11 machine. Run it there before you publish.
+- **Remaining tools and engines.** Maya 2 Native (Linux only), pyannote
+  diarization, Argos Translate, a local LLM translator and Demucs were not
+  installed or tested. Dubbing with VoxCPM2 as the generation model was not run
+  end to end.
 
 ## Versioning
 

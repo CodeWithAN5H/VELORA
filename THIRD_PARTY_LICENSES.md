@@ -28,8 +28,8 @@ this machine:
 
 | Package | Extra | License (upstream) | Status |
 | --- | --- | --- | --- |
-| voxcpm, torch | `voxcpm` | Apache-2.0 / BSD-3-Clause | Adapter implemented; not installed |
-| faster-whisper | `whisper` | MIT | Dubbing ASR adapter implemented; not installed |
+| voxcpm, torch, torchaudio | `voxcpm` | Apache-2.0 / BSD-3-Clause | VoxCPM2 verified on CUDA (torch 2.9.1+cu128, voxcpm 2.0.3) |
+| faster-whisper | `whisper` | MIT | Dubbing transcription verified (1.2.1, `small` model) |
 | pyannote.audio | not declared | MIT (model weights have separate terms) | Speaker diarization adapter reports unavailable |
 | argostranslate | not declared | MIT (some language packages have their own licenses) | Translation adapter reports unavailable |
 | demucs | not declared | MIT | Optional stem separation adapter reports unavailable |

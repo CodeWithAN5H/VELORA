@@ -24,7 +24,8 @@ Python 3.11+ is supported; 3.13.5 was used for development. FFmpeg must be on
 | CLI | `velora status` |
 | MCP server | `velora-mcp` |
 
-The full pytest suite takes about 36 seconds. The Piper tests copy the voice from
+The full pytest suite takes about two minutes (32 tests, 118 s on the dev
+machine; the Piper generation tests add about 45 s). The Piper tests copy the voice from
 `.smoke-home/models/piper-en-us-lessac-medium` into a temporary home. Set
 `VELORA_TEST_PIPER_MODEL_DIR` to point at another folder. If the files are absent,
 those tests are skipped, not failed.
@@ -41,13 +42,18 @@ server in a thread, and wait for jobs over HTTP.
 | `test_auth.py` | `auto`, `required`, `off` modes, key create/revoke, bootstrap |
 | `test_voices_workshop.py` | Voice import, clone, validation, preview, workshop processing, stitch, batch |
 | `test_dialogue_workshop_units.py` | Cue parsing, project/scene/character/line flow, batch generation |
-| `test_dubbing.py` | Import, extract, transcribe with missing tool, manual segments, voices, mix, subtitles, export rules |
+| `test_dubbing.py` | Import, extract, preview path, transcribe with missing tool, manual segments, voices, mix, subtitles, export rules |
 | `test_integrations.py` | Python SDK, CLI as a subprocess, MCP over stdio |
-| `test_piper_generation.py` | Real Piper load, generate, CLI generate, pause cue measurement |
+| `test_piper_generation.py` | Real Piper load, generate, CLI generate, pause cue measurement, dubbing generation with the default voice |
 
 Test notes:
 
-- Dubbing tests use WAV imports. No video fixture is committed.
+- Dubbing tests use WAV imports. No video fixture is committed. The end-to-end
+  video run (faster-whisper `small`, extract, generate, mix, MP4 export) was done
+  by hand on an 8.17 s MP4; see `PROGRESS.md` and `docs/DUBBING_GUIDE.md`.
+- VoxCPM2 and faster-whisper are not needed for the tests; the suite does not
+  load their weights. Working caches and scripts used during development live in
+  `.local/`, which is ignored by git.
 - Export before generation returns an honest `audio_processing_error`.
 - `DELETE /v1/logs` is itself logged after it runs.
 

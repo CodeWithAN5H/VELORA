@@ -7,10 +7,13 @@ CLI and an MCP server for coding agents.
 Everything runs on your machine. No account, no cloud service and no paid API
 are needed for the core speech generation.
 
-> Status: **0.1.0**, first working build. Piper TTS on CPU is verified end to end.
-> VoxCPM2, Maya 2 Native, speech recognition, diarization and offline translation
-> are implemented as adapters but are **not installed or verified** in this build.
-> See [Known limitations](#known-limitations) and [PROGRESS.md](PROGRESS.md).
+> Status: **0.1.0**. Verified end to end on Windows 11: Piper TTS on CPU,
+> VoxCPM2 on the RTX 3060 (CUDA), faster-whisper transcription and the dubbing
+> pipeline with MP4 export, and the Flutter Windows release build (starts and
+> opens its window). Maya 2 Native (Linux only), pyannote diarization, Argos/
+> local-LLM translation and Demucs are implemented as adapters but are **not
+> installed or verified**. See [Known limitations](#known-limitations) and
+> [PROGRESS.md](PROGRESS.md).
 
 ## What is in the box
 
@@ -22,7 +25,7 @@ are needed for the core speech generation.
 | Python SDK | `sdk/python/velora` | `VeloraClient` over the local REST API |
 | CLI | `apps/cli/velora_cli` | `velora` command: status, models, voices, generate, jobs, projects, dubbing, keys |
 | MCP server | `integrations/mcp/velora_mcp` | `velora-mcp` stdio server with 12 tools |
-| Tests | `tests` | 30 pytest tests, including real Piper generation |
+| Tests | `tests` | pytest suite, including real Piper, faster-whisper and live-server tests |
 
 ## Requirements
 
@@ -69,10 +72,12 @@ flutter run -d windows              # needs Visual Studio C++ Build Tools
 If the API server is not running, start it with `velora-api`. The app connects to
 `http://127.0.0.1:8765` by default. Set `VELORA_API_URL` to change it.
 
-A Windows `.exe` was not built on the development machine because Visual Studio C++
-Build Tools are missing. `flutter analyze` reports 0 errors and 0 warnings
-(42 info-level lints, so it exits with code 1), and `flutter test` passes 2 tests.
-See [docs/RELEASE.md](docs/RELEASE.md).
+On the development machine the Visual Studio Build Tools 2022 (17.14.47) were
+installed and `flutter build windows --release` succeeded (635.5 s). The
+release build starts, opens its window and connects to the API. The UI itself
+was not clicked through screen by screen. `flutter analyze` reports 0 errors
+and 0 warnings (42 info-level lints, so it exits with code 1), and `flutter
+test` passes 2 tests. See [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Main modules
 
@@ -95,16 +100,19 @@ See [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Known limitations
 
-- No Windows installer yet. The desktop UI was checked by `flutter analyze`,
-  `flutter test` and the API contract, but not clicked through on a live window.
-- Piper engines only: `piper-en-us-lessac-medium` is verified. `piper-hi-in-pratham-medium`
-  is in the catalog and has the same code path, but was not downloaded or tested.
-- VoxCPM2 and Maya 2 Native adapters are written, but their packages and weights
-  are not installed. Requests fail with `engine_unavailable` and a setup hint.
-  Maya 2 Native requires Linux and is not supported on Windows.
-- faster-whisper, pyannote, Argos Translate, a local LLM translator and Demucs are
-  not installed. Transcription, diarization and translation fail with an explicit
-  error until you install and configure them.
+- No Windows installer yet. The desktop release build was started and checked for
+  a created, responding window and API connection; the screens were not clicked
+  through on the live window.
+- Piper engines: `piper-en-us-lessac-medium` is verified end to end.
+  `piper-hi-in-pratham-medium` is in the catalog and has the same code path, but
+  was not downloaded or tested.
+- VoxCPM2 is installed and verified on the RTX 3060: load, basic speech, emotion
+  and style controls, zero-shot cloning and unload. Speed is modest (RTF about
+  2.7–7.3 on this machine). Maya 2 Native is not supported on Windows.
+- faster-whisper (`small` model) is installed and verified. pyannote.audio is not
+  installed, so diarization falls back to one speaker; Argos Translate and the
+  local LLM translator were not tested (translation was manual in the test);
+  Demucs is not installed.
 - Fine-tuning: dataset validation and JSONL manifest export work; the training
   run itself is not enabled.
 - Lip sync is not part of the dubbing pipeline. TTS output does not change lip

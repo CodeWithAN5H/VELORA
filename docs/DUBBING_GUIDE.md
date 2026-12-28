@@ -12,17 +12,18 @@ built so you can review and fix each step before the next one.
 
 | Step | Needs | Status on the dev machine |
 | --- | --- | --- |
-| Import, extract, preview | FFmpeg and FFprobe | Installed |
-| Transcript and translation | A speech-to-text or translation tool | See below |
-| Diarization | pyannote + Hugging Face token, or manual speakers | Not installed |
-| Voice generation | An installed TTS model (Piper works) | Piper installed |
-| Mix, subtitles, export | FFmpeg and at least one generated segment | Ready |
+| Import, extract, preview | FFmpeg and FFprobe | Installed, verified on an MP4 |
+| Transcribe | faster-whisper | Installed (1.2.1), verified with the `small` model |
+| Diarize | pyannote + Hugging Face token, or manual speakers | pyannote not installed; single-speaker fallback used |
+| Translate | Local LLM, Argos, or manual text | Manual editing; the other providers were not tested |
+| Voice generation | An installed TTS model (Piper works) | Piper and VoxCPM2 installed |
+| Mix, subtitles, export | FFmpeg and at least one generated segment | Ready, verified (MP4 with h264, AAC and mov_text subtitles) |
 
 Tools for transcription and translation:
 
-- **Transcription** — `faster-whisper` (not installed in this build). Install it
-  with `pip install -e ".[whisper]"`. Without it, transcription fails with an
-  explicit error.
+- **Transcription** — `faster-whisper` (verified with version 1.2.1 and the `small`
+  model). Install it with `pip install -e ".[whisper]"`. Without it, transcription
+  fails with an explicit error.
 - **Diarization** — `pyannote.audio` with a Hugging Face token in `HF_TOKEN`.
   Without it, VELORA uses the single-speaker fallback and marks every segment
   `Speaker 1`. You can correct speakers by hand.
@@ -87,8 +88,10 @@ POST /v1/dubbing/jobs/{id}/assign-voice
 ```
 
 Each segment can also have its own `voice_id`, `character_name`, `emotion` and
-`instruction`. Use a voice profile from Voice Lab. Piper has no cloning, so use
-a model that supports cloning for a custom dub voice.
+`instruction`. Use a voice profile from Voice Lab. Piper and other non-cloning
+models ignore the voice profile and speak with the model's default voice; the
+segment timing record then has `voice_applied: false` and a `voice_note` that
+says so. Use VoxCPM2 (or another cloning model) for a custom dub voice.
 
 ### 7. Generate speech
 
@@ -98,8 +101,10 @@ a model that supports cloning for a custom dub voice.
   `{"model_id": "...", "auto_fit": false}`.
 
 Each generated segment is stored with its audio asset, duration and timing
-drift. A segment with no `voice_id` on a model without built-in voices fails
-with a clear `capability_error` or `validation_error`.
+drift. On a model that supports zero-shot cloning, a segment with no `voice_id`
+fails with a clear `validation_error`. On a non-cloning model such as Piper, the
+segment is generated with the model's default voice and the timing record shows
+`voice_applied: false` with a `voice_note`.
 
 ### 8. Timing
 
@@ -156,12 +161,28 @@ Export builds the mix, writes subtitles and muxes the result:
 3. Listen for lines that sound rushed. Shorten the text or raise `auto_fit` headroom.
 4. Check the original audio level. Adjust `original_gain_db` and export again.
 
+## What was verified on the dev machine
+
+An 8.17 s MP4 (640×360, h264 + AAC, one English speaker) was processed through
+the API with faster-whisper `small` and Piper English:
+
+- import 4.35 s, extract 2.26 s, preview frame 25 KB;
+- transcription 29.9 s → 3 segments, language `en` (probability 1.0);
+- diarization 1.98 s → single-speaker fallback (`Speaker 1`);
+- translation: manual (text kept as source);
+- generation with Piper 47.9 s → 3 segments (`voice_applied: false`, drift
+  +0.35 s, −0.46 s, +0.02 s without auto-fit);
+- mix 3.33 s, subtitles 246 characters, export 7.31 s → 371 KB MP4, 8.08 s,
+  streams: h264 video, AAC 48 kHz mono audio, mov_text subtitle track.
+
 ## Limits in this build
 
-- Speech-to-text, diarization, Argos translation and local LLM translation were
+- Diarization (pyannote.audio), Argos translation and local LLM translation were
   not tested on the dev machine because those tools are not installed. The
   adapters and error paths are covered by tests with missing tools.
+- VoxCPM2 can be used for dubbing generation, but dubbing with VoxCPM2 was not
+  run end to end (VoxCPM2 was verified separately through the generation API).
 - No stem separation (Demucs).
 - No lip sync.
-- The desktop Dubbing Studio uses the same API; the test suite covers the API
-  with WAV files and has no video fixture.
+- The desktop Dubbing Studio uses the same API; the end-to-end test used the
+  Python engine/API directly and no video fixture is committed.

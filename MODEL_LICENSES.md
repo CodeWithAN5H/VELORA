@@ -34,9 +34,13 @@ on the development machine.
 - **Capabilities in VELORA:** multilingual TTS (30 languages), zero-shot voice
   cloning, voice design, style instructions, emotion control, streaming, LoRA
   fine-tuning. Needs Python `torch` + `voxcpm` and about 8 GB VRAM in BF16.
-- **Status on the dev machine:** adapter and catalog entry implemented;
-  **not verified**. `torch` and `voxcpm` are not installed and weights were not
-  downloaded. The engine reports `engine_unavailable` with a clear hint.
+- **Status on the dev machine:** `voxcpm` 2.0.3 and `torch` 2.9.1+cu128 installed;
+  weights (4.62 GB) downloaded through VELORA. Load on the RTX 3060 in CUDA
+  bfloat16 took 104.3 s and about 4.95 GB of torch-allocated VRAM; basic speech,
+  emotion/style controls, zero-shot cloning and unload were verified (see
+  `PROGRESS.md` for timings). The adapter uses `optimize=False` and loads the
+  safetensors file with the `pread` backend because the default mmap load crashed
+  with an access violation on Windows with torch 2.9.1 + safetensors 0.8.0.
 - **Note:** LoRA fine-tuning needs about 20 GB VRAM per upstream docs, which
   exceeds the 12 GB RTX 3060 on the dev machine. Use zero-shot cloning there.
 
@@ -62,7 +66,7 @@ hint; nothing is simulated.
 
 | Tool | Purpose | License (upstream) | Status on dev machine |
 | --- | --- | --- | --- |
-| faster-whisper | Speech transcription (Whisper models) | MIT (code); Whisper weights MIT | Not installed |
+| faster-whisper | Speech transcription (Whisper models) | MIT (code); Whisper weights MIT | Installed (1.2.1); `small` model verified end to end |
 | pyannote.audio | Speaker diarization | MIT (code); pretrained weights need a Hugging Face token and accept separate terms | Not installed |
 | Argos Translate | Offline translation packages | MIT (code); each language package has its own license | Not installed |
 | Local OpenAI-compatible LLM | Translation, style refinement | Depends on the server and model you run | Not configured |

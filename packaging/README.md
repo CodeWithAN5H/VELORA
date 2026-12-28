@@ -8,8 +8,11 @@ script exists yet in 0.1.0.
 - The desktop app is a standard Flutter Windows project (`apps/desktop/windows`).
 - The backend is the `velora-api` command from the Python package.
 - Model weights are never bundled. The app downloads them on demand.
-- A Windows `.exe` was **not built** on the development machine because Visual
-  Studio C++ Build Tools are missing.
+- The Windows release build was built on the development machine with Visual
+  Studio Build Tools 2022 (17.14.47): `flutter build windows --release` took
+  635.5 s and produced `apps/desktop/build/windows/x64/runner/Release/`
+  (about 32 MB, with `velora_desktop.exe`). A launch check with the API running
+  showed a responding window titled `velora_desktop` that closed cleanly.
 
 ## Build the desktop app
 
