@@ -180,6 +180,8 @@ class _GenerateScreenState extends State<GenerateScreen> {
     final caps = asMap(model?['capabilities']);
     final supportsCloning = caps['supports_zero_shot_cloning'] == true;
     final supportsStyle = caps['supports_style_instructions'] == true;
+    final supportsEmotion = caps['supports_emotion_control'] == true || supportsStyle;
+    final supportsPace = caps['supports_pace_control'] != false;
     final supportsBuiltin = (caps['builtin_voices'] as List? ?? const []).isNotEmpty;
     return {
       'text': _scriptController.text,
@@ -187,9 +189,11 @@ class _GenerateScreenState extends State<GenerateScreen> {
       'voice_id': supportsCloning ? _voiceId : null,
       'builtin_voice': supportsBuiltin && _builtinVoice.isNotEmpty ? _builtinVoice : null,
       'language': _language,
-      'emotion': emotionOverride ?? _emotion,
-      'intensity': _intensity,
-      'pace': paceOverride ?? _pace,
+      // Non-cloning models such as Piper have no emotion or pace control: send neutral
+      // defaults instead of a control the backend will reject.
+      'emotion': supportsEmotion ? (emotionOverride ?? _emotion) : 'neutral',
+      'intensity': supportsEmotion ? _intensity : 0.0,
+      'pace': supportsPace ? (paceOverride ?? _pace) : 1.0,
       'instruction': supportsStyle && _instructionController.text.trim().isNotEmpty ? _instructionController.text.trim() : null,
       'seed': int.tryParse(_seedController.text.trim()),
       'auto_master': _autoMaster,
@@ -788,7 +792,7 @@ class _GenerateScreenState extends State<GenerateScreen> {
         const FieldLabel('Emotion Preset'),
         const SizedBox(height: 6),
         VeloraSelect<String>(
-          value: _emotion,
+          value: supportsEmotion ? _emotion : 'neutral',
           items: emotionOptions.map((e) => (value: e['id'].toString(), label: e['name'].toString())).toList(),
           enabled: supportsEmotion,
           onChanged: (v) => setState(() => _emotion = v),

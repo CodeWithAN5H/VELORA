@@ -74,8 +74,12 @@ If the API server is not running, start it with `velora-api`. The app connects t
 
 On the development machine the Visual Studio Build Tools 2022 (17.14.47) were
 installed and `flutter build windows --release` succeeded (635.5 s). The
-release build starts, opens its window and connects to the API. The UI itself
-was not clicked through screen by screen. `flutter analyze` reports 0 errors
+release build starts, opens its window and connects to the API. The final release
+build was checked screen by screen on a live window (all 8 screens and their
+tabs opened; Generate Speech and Expression Lab A/B worked), and it started from
+a fresh copy of the Release folder with a fresh empty home. A real clean Windows
+11 test and a clean run with the Visual C++ runtime still need to be done.
+`flutter analyze` reports 0 errors
 and 0 warnings (42 info-level lints, so it exits with code 1), and `flutter
 test` passes 2 tests. See [docs/RELEASE.md](docs/RELEASE.md).
 
@@ -100,9 +104,12 @@ test` passes 2 tests. See [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Known limitations
 
-- No Windows installer yet. The desktop release build was started and checked for
-  a created, responding window and API connection; the screens were not clicked
-  through on the live window.
+- No Windows installer yet. The desktop release build was opened from a fresh
+  copy with a fresh empty home; all 8 screens and tabs were opened and checked
+  on the live window. Form actions on Dialogue Studio, Dubbing Studio, Audio
+  Workshop, Voice Lab import, model download, backup/restore, API key actions
+  and audio playback were not clicked in the UI. A real clean Windows 11 machine
+  was not available (the exe needs the Visual C++ 2015–2022 runtime DLLs).
 - Piper engines: `piper-en-us-lessac-medium` is verified end to end.
   `piper-hi-in-pratham-medium` is in the catalog and has the same code path, but
   was not downloaded or tested.

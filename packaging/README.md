@@ -11,8 +11,13 @@ script exists yet in 0.1.0.
 - The Windows release build was built on the development machine with Visual
   Studio Build Tools 2022 (17.14.47): `flutter build windows --release` took
   635.5 s and produced `apps/desktop/build/windows/x64/runner/Release/`
-  (about 32 MB, with `velora_desktop.exe`). A launch check with the API running
-  showed a responding window titled `velora_desktop` that closed cleanly.
+  (about 32 MB, with `velora_desktop.exe`). The final release build was checked
+  screen by screen on a live window and also started from a fresh copy of the
+  folder with a fresh empty home. A real clean Windows 11 test is still needed.
+- `velora_desktop.exe` imports `MSVCP140.dll`, `VCRUNTIME140.dll` and
+  `VCRUNTIME140_1.dll` from the Visual C++ 2015–2022 runtime. A clean Windows
+  install needs that runtime; the planned installer should include it or the
+  three DLLs next to the app.
 
 ## Build the desktop app
 

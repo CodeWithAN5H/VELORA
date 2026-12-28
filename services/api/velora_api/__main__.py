@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 
 import uvicorn
 
@@ -22,6 +23,9 @@ def main() -> None:
             "Refusing to bind to a non-local address without VELORA_ALLOW_REMOTE_NETWORK=true. "
             "VELORA listens on localhost by default."
         )
+    # Let the app factory see the actual bind address (developer info, status).
+    os.environ["VELORA_HOST"] = host
+    os.environ["VELORA_PORT"] = str(port)
     uvicorn.run("velora_api.app:create_app", factory=True, host=host, port=port, reload=args.reload, log_level="info")
 
 

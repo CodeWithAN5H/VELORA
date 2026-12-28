@@ -38,6 +38,22 @@ All notable changes to VELORA are listed here. The format follows
   safetensors 0.8.0. The adapter now loads with the safetensors `pread` backend
   and calls the model with `optimize=False`.
 
+### Fixed (desktop UI pass, 2026-12-29)
+
+- Launch intro no longer stays on the splash screen when backend initialization
+  finishes after the 2.1 s minimum; it now enters the shell as soon as the app
+  is ready.
+- Generate Speech no longer fails on models without emotion control (Piper) when
+  the saved default emotion is not neutral. The UI sends `neutral` and shows
+  Neutral on locked emotion controls; the same applies to Expression Lab Take B.
+- Settings → General shows real GPU memory and CUDA state (it read wrong status
+  keys and showed `-- MB` / "Not available").
+- Developer Hub shows the Home directory and the real API port; `velora-api
+  --host/--port` now passes the bind address into the app settings.
+- Voice Lab filter tabs stay on one line instead of wrapping and clipping.
+- Docs record the live screen-by-screen UI pass, the simulated clean launch, and
+  the remaining need for a real clean Windows 11 test and the Visual C++ runtime.
+
 ### Changed
 
 - `.gitignore` ignores the local `.local/` working folder.

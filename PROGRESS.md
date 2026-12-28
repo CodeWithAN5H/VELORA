@@ -65,7 +65,7 @@ workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
   audio was not judged by ear; only time, rate, loudness and duration were
   measured.
 
-## Phase 4 — Desktop application: release build works
+## Phase 4 — Desktop application: release build works, screens checked on a live window
 
 - Done: launch intro with real backend checks and failure recovery, shell with
   sidebar and top bar, and 8 screens (Generate, Voice Lab, Expression Lab,
@@ -74,15 +74,50 @@ workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
 - Verified: `flutter analyze` → 0 errors and 0 warnings (42 info-level lints,
   mostly a Flutter 3.50 `material.dart` deprecation notice); `flutter test` → 2
   passed.
-- Verified: `flutter build windows --release` → exit 0 in 635.5 s,
-  `apps/desktop/build/windows/x64/runner/Release/velora_desktop.exe` (Release
-  folder about 32 MB, plugin DLLs and `data/` present).
+- Verified: `flutter build windows --release` → exit 0 (635.5 s first build,
+  later 31–46 s incremental), `apps/desktop/build/windows/x64/runner/Release/velora_desktop.exe`
+  (Release folder about 32 MB, plugin DLLs and `data/` present).
 - Verified: launch check with `velora-api` on `127.0.0.1:8765` and home
   `.local/launch-home`: process alive, responding, window title `velora_desktop`,
   main window handle created, working set 123.5 MB, API health `ok`, closed
   cleanly.
-- Known gap: the UI was not clicked through screen by screen against the running
-  backend.
+- Verified on the final release build (screenshots and clicks on the live
+  window): intro → Generate; all 8 screens open from the sidebar; Generate
+  Speech with Piper produced Take 01 (8.66 s, 48 kHz, −16.8 LUFS, waveform and
+  history updated); Expression Lab A/B comparison produced both takes on Piper;
+  Developer Hub tabs (API Keys, Request Logs, SDK·CLI·MCP, Server & Stats) and
+  all Settings tabs (General, Appearance, Models, Generation, Storage & Backup,
+  Privacy, About) render with live data.
+- Verified (simulated clean launch): the Release folder copied to a new folder
+  `.local/clean-machine-4/VELORA`, a fresh empty home `.local/ui-home3` (Piper
+  files only), API on a separate port 8766 with a fresh home. The app opened the
+  shell by itself, connected, loaded Piper and generated speech.
+- Not done: a true clean Windows machine/VM. Windows Sandbox and WSL are not
+  installed here. The exe imports `MSVCP140.dll`, `VCRUNTIME140.dll` and
+  `VCRUNTIME140_1.dll` (Visual C++ 2015–2022 runtime), so a clean Windows 11
+  needs that runtime installed (or the DLLs next to the app). The clean-machine
+  check still runs on the development machine and does not prove a fresh
+  Windows install.
+- Fixed during this pass:
+  - Launch intro stuck when backend init finished after the 2.1 s minimum
+    (`launch_intro.dart` never called `_maybeEnter` again once `booted` was set).
+  - Generate Speech sent the default emotion `calm` to Piper, which the backend
+    rejects (`capability_not_supported`). Piper has no emotion control; the UI
+    now sends `neutral` and shows Neutral on locked emotion controls. Same fix
+    for Expression Lab Take B.
+  - Settings General read wrong status keys, showing GPU memory `-- MB` and
+    `CUDA runtime Not available (CPU mode only)`; now shows 12288 MB and
+    `Available (CUDA 12.8 · torch 2.9.1+cu128)`.
+  - Developer Hub `Home directory` always showed `--`; fixed.
+  - `velora-api --host/--port` did not pass the real bind address to the app
+    settings, so Developer Hub listed `http://127.0.0.1:8765` when the server ran
+    on another port; fixed in `velora_api/__main__.py`.
+  - Voice Lab filter tabs wrapped and clipped (`Refere nce`); segmented tab
+    labels now stay on one line.
+- Not exercised in the UI: form actions on Dialogue Studio, Dubbing Studio,
+  Audio Workshop, Voice Lab import, model download/load buttons, backup/restore,
+  API key actions, audio playback, update check. Those paths are covered by the
+  API tests but were not clicked on the live window.
 
 ## Phase 5 — Dialogue Studio: working
 
@@ -166,7 +201,7 @@ workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
 | Dubbing e2e: mix / subtitles / export | 3.33 s / 246 chars / 7.31 s → 371,111 bytes, 8.08 s MP4 (h264 + AAC 48 kHz mono + mov_text) | 2026-12-29 |
 | Dubbing e2e with VoxCPM2: load / transcribe / generate | 134.8 s / 28.9 s / 66.9 s (3 segments; drift −0.228 / −0.367 / −0.044 s; `voice_applied: true`) | 2026-12-29 |
 | Dubbing e2e with VoxCPM2: mix / export | 0.75 s / 1.25 s → 380,586 bytes, 8.08 s MP4 (h264 + AAC 48 kHz mono + mov_text); total 250.8 s | 2026-12-29 |
-| `pytest -q` | 32 passed in 118.40 s | 2026-12-29 |
+| `pytest -q` | 32 passed in 118.40 s; after the later desktop/API fixes 32 passed in 32.68 s | 2026-12-29 |
 | `scripts/smoke_test.py --no-download` | Piper load 2.87 s; 2.935 s audio; 48 kHz WAV; RTF 0.31; −17.3 LUFS | 2026-12-29 (local time) |
 | `flutter analyze` | 0 errors, 0 warnings, 42 info-level lints (exit code 1 because of the info lints) | 2026-12-28 |
 | `flutter test` | 2 passed | 2026-12-28 |
@@ -188,12 +223,13 @@ Downloaded for local tests (ignored by git): Piper English Lessac medium
 
 ## Remaining tasks for a release
 
-1. Do a manual desktop pass screen by screen on the live release build and fix
-   any UI issues found.
-2. Start the release build on a clean Windows 11 machine (with the API sidecar)
-   before publishing.
-3. Add an installer in `packaging/` that brings the Flutter build and the Python
-   sidecar together.
+1. Start the release build on a real clean Windows 11 machine (with the API
+   sidecar and the Visual C++ runtime) before publishing.
+2. Click through the remaining UI actions listed in Phase 4 (dialogue, dubbing,
+   workshop, Voice Lab import, model download, backup/restore, API keys, audio
+   playback) and fix anything found.
+3. Add an installer in `packaging/` that brings the Flutter build, the VC++
+   runtime DLLs and the Python sidecar together.
 4. Optional next tools: pyannote diarization and Argos/local LLM translation with
-   real tests; dubbing generation with VoxCPM2.
+   real tests.
 5. Create the 0.1.0 tag and GitHub release when ready.

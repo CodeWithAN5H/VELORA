@@ -35,11 +35,18 @@ not verified on the development machine.
   `LICENSE`, `NOTICE` and license files. Do not bundle model weights unless
   their licenses allow it; the current model licenses do not clearly permit
   redistribution, so the installer must download weights on demand.
-- **Desktop UI live run.** The release build was started and checked for a
-  created, responding window and API connection, but the screens were not
-  clicked through. Do a manual pass before you tag a release.
-- **Clean-machine check.** The release build has not been started on a clean
-  Windows 11 machine. Run it there before you publish.
+- **Desktop UI live run.** The final release build was checked on a live window:
+  intro, all 8 screens, Developer Hub tabs, Settings tabs, Generate Speech with
+  Piper and Expression Lab A/B on Piper. Dialogues, dubbing import, workshop
+  processing, Voice Lab import, model download, backup/restore, API key actions
+  and audio playback were not clicked in the UI.
+- **Clean-machine check.** Windows Sandbox and WSL are not installed on the dev
+  machine, so a real clean Windows 11 test was not possible. A simulated clean
+  launch worked: fresh copy of the Release folder in a new folder, fresh empty
+  home, API on a separate port. The exe imports `MSVCP140.dll`, `VCRUNTIME140.dll`
+  and `VCRUNTIME140_1.dll` (Visual C++ 2015–2022 runtime); install that runtime
+  or ship its DLLs with the app. Run the build on a real clean Windows 11 machine
+  before you publish.
 - **Remaining tools and engines.** Maya 2 Native (Linux only), pyannote
   diarization, Argos Translate, a local LLM translator and Demucs were not
   installed or tested. Dubbing with VoxCPM2 as the generation model was not run

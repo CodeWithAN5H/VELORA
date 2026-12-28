@@ -68,7 +68,7 @@ class _LaunchGateState extends State<LaunchGate> with SingleTickerProviderStateM
 
   void _maybeEnter() {
     final app = context.read<AppState>();
-    if (!_minTimeElapsed || _entered || app.initError != null) return;
+    if (!_minTimeElapsed || _entered || _entering || app.initError != null) return;
     final ready = app.booted || app.backendState == 'offline';
     if (!ready) return;
     setState(() => _entering = true);
@@ -95,10 +95,10 @@ class _LaunchGateState extends State<LaunchGate> with SingleTickerProviderStateM
       app.initialize(useSafeMode: true);
       // Safe mode skips the backend and enters the shell directly.
     });
-    if (!app.booted && app.backendState == 'online') {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeEnter());
-    }
-    if (!app.booted && app.backendState == 'offline' && !app.safeMode) {
+    // Backend initialization can finish after the 2.1 s minimum intro time, so
+    // keep trying to enter on every rebuild until the intro is dismissed.
+    if (!_entered && !_entering && app.initError == null &&
+        (app.booted || app.backendState == 'online' || app.backendState == 'offline')) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _maybeEnter());
     }
     if (app.safeMode && !_entered) {

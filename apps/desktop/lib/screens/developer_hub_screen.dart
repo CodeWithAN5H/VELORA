@@ -447,7 +447,7 @@ curl -X POST "$base/v1/jobs" -H "Content-Type: application/json" \\
               _endpointRow('OpenAPI schema', (server['openapi_url'] ?? '$base/openapi.json').toString()),
               _endpointRow('WebSocket events', (server['websocket_url'] ?? '$base/v1/ws').toString()),
               _endpointRow('Auth mode', '${server['auth_mode'] ?? 'auto'}${server['auth_required'] == true ? ' (key required now)' : ' (no key required now)'}'),
-              _endpointRow('Home directory', (asMap(context.read<AppState>().status?['home']).isEmpty ? '--' : '${context.read<AppState>().status?['home']}')),
+              _endpointRow('Home directory', ((context.read<AppState>().status?['home'] ?? '').toString().isEmpty ? '--' : '${context.read<AppState>().status?['home']}')),
             ],
           ),
         ),

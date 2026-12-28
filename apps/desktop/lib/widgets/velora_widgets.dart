@@ -723,7 +723,7 @@ class SegmentedTabs extends StatelessWidget {
                 child: AnimatedContainer(
                   duration: VeloraMotion.micro,
                   height: 28,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: EdgeInsets.symmetric(horizontal: expand ? 6 : 12),
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: active ? VeloraColors.elevated : Colors.transparent,
@@ -731,7 +731,12 @@ class SegmentedTabs extends StatelessWidget {
                     border: active ? Border.all(color: const Color(0x12FFFFFF)) : null,
                     boxShadow: active ? const [BoxShadow(color: Color(0x59000000), blurRadius: 4, offset: Offset(0, 1))] : null,
                   ),
-                  child: Text(labels[i], style: veloraText(size: 12.5, weight: FontWeight.w500, color: active ? VeloraColors.textPrimary : VeloraColors.textSecondary)),
+                  // Keep each label on one line; shrink it slightly when a narrow
+                  // panel splits the width between four tabs.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(labels[i], maxLines: 1, softWrap: false, style: veloraText(size: 12.5, weight: FontWeight.w500, color: active ? VeloraColors.textPrimary : VeloraColors.textSecondary)),
+                  ),
                 ),
               ),
             ),

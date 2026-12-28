@@ -188,6 +188,14 @@ same 8.17 s voice profile:
   8.08 s, streams: h264 video, AAC 48 kHz mono audio, mov_text subtitle track;
   total run 250.8 s. The clone similarity was not judged by ear.
 
+  A separate check of the exported MP4 (not by ear): transcribing the mix with
+  faster-whisper returns the three lines in full; each line starts at its target
+  time with gaps of 0.23 s and 0.37 s before the next line; a speaker-embedding
+  model (FunASR CAM++, cosine similarity to the reference) scored 0.905, 0.844
+  and 0.723 for the three segments; median pitch was 195 / 176 / 167 Hz against
+  205 Hz in the reference. This suggests a similar voice, but it is not a
+  listening test.
+
 ## Limits in this build
 
 - Diarization (pyannote.audio), Argos translation and local LLM translation were

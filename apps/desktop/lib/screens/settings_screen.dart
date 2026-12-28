@@ -365,8 +365,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _kv('Version', '${app.health?['version'] ?? '--'}'),
             _kv('Home folder', '${app.status?['home'] ?? '--'}', copy: true),
             _kv('FFmpeg', app.status?['ffmpeg_available'] == true ? 'Available on PATH' : 'Not found on PATH'),
-            _kv('GPU', gpu['available'] == true ? '${gpu['name'] ?? 'GPU'} (${gpu['memory_total_mb'] ?? '--'} MB)' : 'No NVIDIA GPU detected'),
-            _kv('CUDA runtime', cuda['available'] == true ? '${cuda['version'] ?? 'Available'}' : (cuda['reason'] ?? 'Not available (CPU mode only)').toString()),
+            _kv('GPU', gpu['available'] == true ? '${gpu['name'] ?? 'GPU'} (${gpu['vram_total_mb'] ?? gpu['memory_total_mb'] ?? '--'} MB)' : 'No NVIDIA GPU detected'),
+            _kv(
+              'CUDA runtime',
+              cuda['cuda_available'] == true
+                  ? 'Available (CUDA ${cuda['cuda_version'] ?? '?'} · torch ${cuda['torch_version'] ?? '?'})'
+                  : (cuda['reason'] ?? (cuda['torch_installed'] == true ? 'Not available (CPU mode only)' : 'Not available (CPU mode only)')).toString(),
+            ),
             _kv('Auth', app.status?['auth_required'] == true ? 'API key required' : 'Open on localhost (no key needed)'),
             const SizedBox(height: 6),
             Wrap(

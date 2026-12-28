@@ -77,6 +77,7 @@ class _ExpressionLabScreenState extends State<ExpressionLabScreen> {
     final model = app.modelById(app.activeModelId);
     final caps = asMap(model?['capabilities']);
     final cloneVoice = app.usableVoices.isNotEmpty ? app.usableVoices.first['id']?.toString() : null;
+    final supportsEmotion = caps['supports_emotion_control'] == true || caps['supports_style_instructions'] == true;
     final builtin = (caps['builtin_voices'] as List? ?? const []).isNotEmpty ? (caps['builtin_voices'] as List).first.toString() : null;
     return {
       'text': _scriptController.text,
@@ -84,8 +85,8 @@ class _ExpressionLabScreenState extends State<ExpressionLabScreen> {
       'voice_id': caps['supports_zero_shot_cloning'] == true ? cloneVoice : null,
       'builtin_voice': caps['supports_zero_shot_cloning'] == true ? null : builtin,
       'language': 'en',
-      'emotion': takeB ? _emotion : 'neutral',
-      'intensity': takeB ? _intensity / 100 : 0.0,
+      'emotion': takeB && supportsEmotion ? _emotion : 'neutral',
+      'intensity': takeB && supportsEmotion ? _intensity / 100 : 0.0,
       'pace': takeB ? _pace : 1.0,
       'pause_ms': takeB ? _pauseMs.round() : 350,
       'style': takeB && caps['supports_style_instructions'] == true ? _style : null,
@@ -129,7 +130,9 @@ class _ExpressionLabScreenState extends State<ExpressionLabScreen> {
     });
     try {
       final a = await _runTake(app, false);
-      if (mounted) setState(() => _busyMessage = 'Generating Take B ($_emotion)…');
+      final caps = asMap(app.modelById(app.activeModelId)?['capabilities']);
+      final emotionSupported = caps['supports_emotion_control'] == true || caps['supports_style_instructions'] == true;
+      if (mounted) setState(() => _busyMessage = emotionSupported ? 'Generating Take B ($_emotion)…' : 'Generating Take B (neutral; emotion is locked on this model)…');
       final b = await _runTake(app, true);
       final peaksA = await app.api.assetWaveform(a['id'].toString());
       final peaksB = await app.api.assetWaveform(b['id'].toString());
@@ -350,7 +353,9 @@ class _ExpressionLabScreenState extends State<ExpressionLabScreen> {
                           child: _buildTakeCard(
                             app,
                             'B',
-                            'Take B · ${_emotion[0].toUpperCase()}${_emotion.substring(1)} (${_intensity.toStringAsFixed(0)}%)',
+                            supportsEmotion
+                                ? 'Take B · ${_emotion[0].toUpperCase()}${_emotion.substring(1)} (${_intensity.toStringAsFixed(0)}%)'
+                                : 'Take B · Neutral (emotion locked on this model)',
                             _takeB,
                             _peaksB,
                             true,
