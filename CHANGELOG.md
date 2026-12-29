@@ -46,6 +46,13 @@ All notable changes to VELORA are listed here. The format follows
 - VoxCPM2 load crashed with an access violation on Windows with torch 2.9.1 +
   safetensors 0.8.0. The adapter now loads with the safetensors `pread` backend
   and calls the model with `optimize=False`.
+- VoxCPM2 output sometimes stopped at full speech level and cut off the last
+  word (upstream issue OpenBMB/VoxCPM #213). The adapter now checks the end of
+  each clip and retries up to 3 times with a different seed when the end looks
+  cut off. In a live run on the RTX 3060, 3 of 10 VoxCPM2 generations ended
+  abruptly; every retry returned a clean ending.
+- A speech request with a seed failed on VoxCPM2 because `voxcpm.generate` has
+  no `seed` argument. The adapter now seeds PyTorch itself.
 
 ### Fixed (desktop UI pass, 2026-12-29)
 
@@ -68,7 +75,8 @@ All notable changes to VELORA are listed here. The format follows
 - `.gitignore` ignores the local `.local/` working folder.
 - Tests: 32 pytest tests pass (118.4 s); `test_dubbing.py` covers
   extract/preview paths and the missing-engine path; `test_piper_generation.py`
-  covers dubbing generation with the default voice.
+  covers dubbing generation with the default voice. `test_voxcpm_adapter.py`
+  covers the cut-off detector and the retry logic with synthetic audio.
 - Docs updated with the measured results and the remaining gaps.
 
 ## [0.1.0] — 2026-12-28
