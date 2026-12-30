@@ -242,3 +242,10 @@ brown fox jumps over the lazy dog" (0.00–6.84 s) and "Thank you for watching"
   used the Python engine/API directly; the same flow (import, transcribe, voice
   assign, manual translate, generate all) was later run from the Dubbing Studio
   screen with VoxCPM2 as the generation model. No video fixture is committed.
+
+## Known issues
+
+- Dubbing voice cuts off at the end (reported 2026-12-30, not fixed). The user
+  reported that the last moments of a voice line are cut before the line is
+  complete. This is not reproduced or measured yet. Possible causes are the
+  generated clip length, silence trimming, or the segment timing limit.

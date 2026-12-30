@@ -78,6 +78,13 @@ All notable changes to VELORA are listed here. The format follows
 - Docs record the live screen-by-screen UI pass, the simulated clean launch, and
   the remaining need for a real clean Windows 11 test and the Visual C++ runtime.
 
+### Known issues
+
+- Dubbing voice cuts off at the end: the user reported that the last moments of
+  a voice line are cut before the line is complete. Not reproduced or measured
+  yet, and not fixed. Possible causes are the generated clip length, silence
+  trimming, or the segment timing limit.
+
 ### Changed
 
 - `.gitignore` ignores the local `.local/` working folder.

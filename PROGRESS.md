@@ -199,6 +199,13 @@ workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
   with the source audio 0.030 (original voice not in the mix); faster-whisper
   returns all three lines. Audio quality was not judged by ear.
 
+## Known issues (open)
+
+- Dubbing voice cuts off at the end (reported 2026-12-30, not fixed): the user
+  reported that the last moments of a voice line are cut before the line is
+  complete. Not reproduced or measured yet. Possible causes are the generated
+  clip length, silence trimming, or the segment timing limit.
+
 ## Phase 8 — Voice training: dataset tools only
 
 - Done: requirements and machine check, dataset upload and validation, JSONL
