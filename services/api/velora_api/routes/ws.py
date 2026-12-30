@@ -18,7 +18,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 
     if auth_required(app):
         token = websocket.query_params.get("api_key") or websocket.headers.get("x-api-key")
-        if not token or not app.keys.verify(token):
+        if not token or not await asyncio.to_thread(app.keys.verify, token):
             await websocket.close(code=4401)
             return
     await websocket.accept()

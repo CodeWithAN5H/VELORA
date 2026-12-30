@@ -339,7 +339,7 @@ class _DeveloperHubScreenState extends State<DeveloperHubScreen> {
     final curlSnippet = '''curl -X POST "$base/v1/audio/speech" \\
   -H "Content-Type: application/json" \\
   -H "X-API-Key: vlr_..." \\
-  -d '{"model": "piper-en-us-lessac-medium", "input": "Hello from VELORA.", "voice": "en_US-lessac-medium", "response_format": "wav"}' \\
+  -d '{"model": "piper-en-us-lessac-medium", "input": "Hello from VELORA.", "response_format": "wav"}' \\
   --output hello.wav
 
 # Async job variant

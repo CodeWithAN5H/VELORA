@@ -589,19 +589,22 @@ class _GenerateScreenState extends State<GenerateScreen> {
                   children: [
                     Flexible(
                       child: Text(
-                        hasAsset ? 'Take #${(_take > 0 ? _take : 1).toString().padLeft(2, '0')} · ${meta['voice_name'] ?? app.loadedModel?['name'] ?? 'Speech'}' : 'Generated output',
+                        hasAsset ? '${_take > 0 && _asset == app.history.firstOrNull ? 'Take #${_take.toString().padLeft(2, '0')} · ' : ''}${meta['voice_name'] ?? meta['model_name'] ?? app.loadedModel?['name'] ?? 'Speech'}' : 'Generated output',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: veloraText(size: 13, weight: FontWeight.w600),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    if (hasAsset) VeloraBadge.success(_autoMaster ? 'Mastered' : 'Ready', iconSvg: 'check-circle', height: 20, fontSize: 10.5),
+                    if (hasAsset)
+                      meta['truncated_warning'] == true
+                          ? VeloraBadge.warning('Check ending', iconSvg: 'alert-triangle', height: 20, fontSize: 10.5)
+                          : VeloraBadge.success(meta['lufs'] != null ? 'Mastered' : 'Ready', iconSvg: 'check-circle', height: 20, fontSize: 10.5),
                     const SizedBox(width: 8),
                     if (hasAsset)
                       Flexible(
                         child: Text(
-                          '${asset['sample_rate']} Hz · ${toDouble(asset['duration']).toStringAsFixed(1)}s WAV${meta['lufs'] != null ? ' · ${toDouble(meta['lufs']).toStringAsFixed(1)} LUFS' : ''}',
+                          '${asset['sample_rate']} Hz · ${toDouble(asset['duration']).toStringAsFixed(1)}s ${(asset['format'] ?? 'wav').toString().toUpperCase()}${meta['lufs'] != null ? ' · ${toDouble(meta['lufs']).toStringAsFixed(1)} LUFS' : ''}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: veloraText(size: 11, color: VeloraColors.textMuted, mono: true),

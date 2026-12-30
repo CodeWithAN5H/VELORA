@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -65,6 +67,12 @@ class AppState extends ChangeNotifier {
   int _toastSeq = 0;
 
   Timer? _pollTimer;
+  Timer? _wsReconnectTimer;
+  WebSocket? _ws;
+  StreamSubscription<dynamic>? _wsSub;
+  bool _wsConnected = false;
+  bool _disposed = false;
+  final Map<String, Map<String, dynamic>> _liveJobs = {};
 
   bool get reducedMotion => asMap(prefs['appearance'])['reduced_motion'] == true;
   Map<String, dynamic>? get loadedModel {
@@ -162,6 +170,7 @@ class AppState extends ChangeNotifier {
       developer = await api.developerInfo();
       backendState = 'online';
       booted = true;
+      _connectWebSocket();
       _startPolling();
       notifyListeners();
     } on ApiException catch (e) {
@@ -185,16 +194,132 @@ class AppState extends ChangeNotifier {
     await initialize();
   }
 
+  Uri _wsUri() {
+    final base = Uri.parse(api.baseUrl.replaceAll(RegExp(r'/$'), ''));
+    final scheme = base.scheme == 'https' ? 'wss' : 'ws';
+    final query = <String, String>{
+      if (api.apiKey != null && api.apiKey!.isNotEmpty) 'api_key': api.apiKey!,
+    };
+    return base.replace(scheme: scheme, path: '${base.path}/v1/ws', queryParameters: query.isEmpty ? null : query);
+  }
+
+  Future<void> _connectWebSocket() async {
+    if (_disposed || safeMode || backendState != 'online') return;
+    _wsReconnectTimer?.cancel();
+    await _closeWebSocket();
+    try {
+      final socket = await WebSocket.connect(_wsUri().toString()).timeout(const Duration(seconds: 6));
+      if (_disposed) {
+        await socket.close();
+        return;
+      }
+      _ws = socket;
+      _wsConnected = true;
+      _wsSub = socket.listen(
+        _handleWsMessage,
+        onError: (_) => _scheduleWsReconnect(),
+        onDone: () => _scheduleWsReconnect(),
+        cancelOnError: true,
+      );
+    } catch (_) {
+      _wsConnected = false;
+      _scheduleWsReconnect();
+    }
+  }
+
+  void _handleWsMessage(dynamic raw) {
+    if (_disposed || raw is! String) return;
+    try {
+      final msg = asMap(jsonDecode(raw));
+      final event = (msg['event'] ?? '').toString();
+      final data = asMap(msg['data']);
+      if (event == 'ping') return;
+      if (event == 'status') {
+        final currentModels = asMap(status?['models']);
+        status = {
+          ...?status,
+          'models': {
+            ...currentModels,
+            if (data.containsKey('loaded_model_id')) 'loaded_model_id': data['loaded_model_id'],
+            if (data.containsKey('gpu')) 'gpu': data['gpu'],
+          },
+          if (data.containsKey('active_jobs')) 'active_jobs': data['active_jobs'],
+        };
+        notifyListeners();
+        return;
+      }
+      if (event.startsWith('model.download.')) {
+        final modelId = data['model_id']?.toString();
+        if (modelId != null && modelId.isNotEmpty) {
+          models = models.map((m) {
+            if (m['id']?.toString() != modelId) return m;
+            final next = Map<String, dynamic>.from(m);
+            next['download'] = data;
+            if (event == 'model.download.completed') {
+              next['status'] = 'installed';
+              next['installed'] = true;
+            } else if (event == 'model.download.cancelled') {
+              next['status'] = 'not_installed';
+            } else if (event == 'model.download.error') {
+              next['status'] = 'error';
+            } else {
+              next['status'] = 'downloading';
+            }
+            return next;
+          }).toList();
+          notifyListeners();
+          if (event == 'model.download.completed') {
+            refreshModels().catchError((_) {});
+          }
+        }
+        return;
+      }
+      if (event.startsWith('job.')) {
+        final jobId = data['id']?.toString();
+        if (jobId != null && jobId.isNotEmpty) {
+          _liveJobs[jobId] = data;
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _scheduleWsReconnect() {
+    _wsConnected = false;
+    _wsSub?.cancel();
+    _wsSub = null;
+    _ws = null;
+    if (_disposed || safeMode || backendState != 'online') return;
+    _wsReconnectTimer?.cancel();
+    _wsReconnectTimer = Timer(const Duration(seconds: 8), () {
+      _connectWebSocket();
+    });
+  }
+
+  Future<void> _closeWebSocket() async {
+    _wsConnected = false;
+    final sub = _wsSub;
+    _wsSub = null;
+    await sub?.cancel();
+    final socket = _ws;
+    _ws = null;
+    try {
+      await socket?.close();
+    } catch (_) {}
+  }
+
   void _startPolling() {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) async {
       if (backendState != 'online' || safeMode) return;
       try {
         await refreshStatus(notify: true);
-        final hasDownload = models.any((m) => m['status'] == 'downloading');
-        if (hasDownload) {
-          models = await api.models();
-          notifyListeners();
+        if (!_wsConnected) {
+          _connectWebSocket();
+          final hasDownload = models.any((m) => m['status'] == 'downloading');
+          if (hasDownload) {
+            models = await api.models();
+            notifyListeners();
+          }
         }
       } catch (_) {
         // A single failed poll does not flip the UI to offline; explicit actions report errors.
@@ -246,18 +371,37 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Poll a job until it reaches a terminal state, calling [onUpdate] on progress.
+  /// Wait for a job until it reaches a terminal state, preferring live
+  /// WebSocket events when connected and falling back to light polling.
   Future<Map<String, dynamic>> waitJob(String jobId, {void Function(Map<String, dynamic>)? onUpdate, Duration timeout = const Duration(minutes: 20)}) async {
     final deadline = DateTime.now().add(timeout);
     while (true) {
-      final job = await api.job(jobId);
-      onUpdate?.call(job);
-      final state = job['status']?.toString();
-      if (state == 'completed' || state == 'failed' || state == 'cancelled') return job;
+      final live = _liveJobs[jobId];
+      Map<String, dynamic> job;
+      if (live != null && _wsConnected) {
+        job = live;
+        final state = job['status']?.toString();
+        if (state == 'completed' || state == 'failed' || state == 'cancelled') {
+          _liveJobs.remove(jobId);
+          // Fetch full canonical job record once at completion.
+          job = await api.job(jobId);
+          onUpdate?.call(job);
+          return job;
+        }
+        onUpdate?.call(job);
+      } else {
+        job = await api.job(jobId);
+        onUpdate?.call(job);
+        final state = job['status']?.toString();
+        if (state == 'completed' || state == 'failed' || state == 'cancelled') {
+          _liveJobs.remove(jobId);
+          return job;
+        }
+      }
       if (DateTime.now().isAfter(deadline)) {
         throw ApiException(0, 'timeout', 'The job did not finish in time.');
       }
-      await Future.delayed(const Duration(milliseconds: 400));
+      await Future.delayed(Duration(milliseconds: _wsConnected ? 500 : 400));
     }
   }
 
@@ -322,7 +466,11 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _pollTimer?.cancel();
+    _wsReconnectTimer?.cancel();
+    _wsSub?.cancel();
+    _ws?.close();
     audio.dispose();
     api.close();
     super.dispose();
