@@ -593,6 +593,23 @@ Do not begin fixes until this audit is reviewed and approved. Recommended execut
 | `VEL-030` | 4 | **Fixed** (analyze-verified) | `apps/desktop/lib/screens/generate_screen.dart` | Output Dock reads `meta.lufs`, `meta.truncated_warning` (`Check ending` badge), `meta.voice_name`, and real `asset.format` instead of live `_autoMaster` / hardcoded `WAV` | — |
 | `VEL-031` | 4 | **Fixed** (analyze-verified) | `apps/desktop/lib/screens/developer_hub_screen.dart`, `apps/desktop/lib/services/api_client.dart` | Removed invalid `"voice": "en_US-lessac-medium"` from Piper cURL snippet; added `TimeoutException` & `http.ClientException` handling to `_multipart`/`_bytes`/`downloadToFile` | — |
 
+### Final Windows Build & Packaged Smoke Test Record (2026-12-30)
+- **Checkpoints on `main`:**
+  - Phase 1: `5d19c18` — VoxCPM2 seed/cutoff, dubbing crop/overlap, mux `-shortest`, edge trim
+  - Phase 2: `8de6ef8` — `AudioService` isolation, stream/timer/controller leaks, resume bug, rebuild storms
+  - Phase 3: `2b01947` — Auth key session attach, perf caching, capability/cue parity, dead controls
+  - Phase 4: `2f95dd6` — WebSocket events, WS auth offload, output badge & cURL snippet
+- **Build:** `flutter build windows --release` (Flutter 3.50.4 / Dart 3.14.4) → **exit 0 in 84.4 s** (`apps/desktop/build/windows/x64/runner/Release/velora_desktop.exe`).
+- **Package:** `packaging/collect-windows.ps1` → `dist/VELORA-windows-x64/` with `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`, `Start-VELORA.ps1`, and `Launch-VELORA.cmd`.
+- **Packaged smoke test (isolated temp `VELORA_HOME`):** `api_ready=True`, `api_home_match=True`, `db_exists=True`, `settings_persisted=True`, `ffmpeg_available=False`, `desktop_exited=False`, `desktop_responding=True`, `desktop_title=velora_desktop`, `desktop_ws_mb=154`.
+- **Pending Windows-host verification items (kept unverified until user tests):**
+  - `VEL-027` — Live FFmpeg single-pass `loudnorm` duration/tail envelope check.
+  - `VEL-028` — Live RTX 3060 VoxCPM2 `max_len` cap check on slow/punctuation-heavy short lines.
+  - `VEL-029` — Flutter DevTools frame-time profile of `audioplayers_windows` during rapid clip switching.
+  - Live FFmpeg `tpad=stop_mode=clone` H.264/AAC MP4 muxing check (`VEL-002`).
+  - Live listening check for VoxCPM2 retry/warning (`VEL-004`), soft consonant tails (`VEL-012`), pause/resume (`VEL-010`), Voice Lab recording dialog (`VEL-006`), and WebSocket live progress (`VEL-025`).
+  - `test_sdk_against_live_server` (requires `ffmpeg` on `PATH` or `VELORA_FFMPEG_BIN`).
+
 ### Additional Repository Finding Discovered During Phase 3 Commit
 - **`.gitignore:38` (`storage/`) is unanchored**, so Git ignores `core/velora_core/storage/` (`db.py`, `paths.py`, `backup.py`)! Changes to `core/velora_core/storage/backup.py` exist on disk and are included in the local build, but were NOT staged into commit `2b01947`. Consider anchoring `/storage/` in `.gitignore` after verifying you want `core/velora_core/storage/` tracked.
 
