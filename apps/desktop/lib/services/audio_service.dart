@@ -1,21 +1,35 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 
 import 'api_client.dart';
 
+class _CachedAudio {
+  _CachedAudio(this.file, this.bytes);
+  final File file;
+  final int bytes;
+}
+
 /// Single shared audio player for the whole studio. Plays real audio files and
-/// exposes live position/duration for waveform playheads.
+/// exposes live position/duration for waveform playheads via its own
+/// ChangeNotifier so high-frequency ticks never rebuild unrelated screens.
 class AudioService extends ChangeNotifier {
-  AudioService(this.api) {
+  AudioService(this.api, {this.onError, this.maxCacheEntries = 24, this.maxCacheBytes = 256 * 1024 * 1024}) {
     _wire();
   }
 
   final ApiClient api;
+  final void Function(String message)? onError;
+  final int maxCacheEntries;
+  final int maxCacheBytes;
+
   final AudioPlayer _player = AudioPlayer();
-  final Map<String, File> _cache = {};
+  final Map<String, _CachedAudio> _cache = {};
+  final List<StreamSubscription<dynamic>> _subs = [];
+  int _cacheBytes = 0;
+  bool _disposed = false;
 
   String? currentKey;
   bool playing = false;
@@ -23,28 +37,43 @@ class AudioService extends ChangeNotifier {
   Duration duration = Duration.zero;
   String? error;
 
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  void _setError(String message) {
+    error = message;
+    playing = false;
+    onError?.call(message);
+    _notify();
+  }
+
   void _wire() {
-    _player.onPositionChanged.listen((p) {
+    _subs.add(_player.onPositionChanged.listen((p) {
+      if (_disposed) return;
       position = p;
-      notifyListeners();
-    });
-    _player.onDurationChanged.listen((d) {
+      _notify();
+    }));
+    _subs.add(_player.onDurationChanged.listen((d) {
+      if (_disposed) return;
       duration = d;
-      notifyListeners();
-    });
-    _player.onPlayerStateChanged.listen((state) {
+      _notify();
+    }));
+    _subs.add(_player.onPlayerStateChanged.listen((state) {
+      if (_disposed) return;
       playing = state == PlayerState.playing;
       if (state == PlayerState.completed) {
         position = Duration.zero;
         playing = false;
       }
-      notifyListeners();
-    });
-    _player.onPlayerComplete.listen((_) {
+      _notify();
+    }));
+    _subs.add(_player.onPlayerComplete.listen((_) {
+      if (_disposed) return;
       playing = false;
       position = Duration.zero;
-      notifyListeners();
-    });
+      _notify();
+    }));
   }
 
   Future<void> _playFile(String key, File file) async {
@@ -54,53 +83,90 @@ class AudioService extends ChangeNotifier {
       currentKey = key;
       position = Duration.zero;
       await _player.play(DeviceFileSource(file.path));
-      notifyListeners();
+      _notify();
     } catch (e) {
-      error = 'Playback failed: $e';
-      playing = false;
-      notifyListeners();
+      _setError('Playback failed: $e');
     }
   }
 
-  Future<File> _tempFile(String key, String name, Future<Uint8List> Function() bytes) async {
-    final existing = _cache[key];
-    if (existing != null && existing.existsSync()) return existing;
-    final data = await bytes();
-    final file = File('${Directory.systemTemp.path}${Platform.pathSeparator}$name');
-    await file.writeAsBytes(data, flush: true);
-    _cache[key] = file;
+  Future<File> _tempFile(String key, String name, Future<int> Function(File target) download) async {
+    final existing = _cache.remove(key);
+    if (existing != null && existing.file.existsSync()) {
+      // Touch entry to mark it most-recently used.
+      _cache[key] = existing;
+      return existing.file;
+    } else if (existing != null) {
+      _cacheBytes -= existing.bytes;
+    }
+    final dir = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}velora_audio_cache');
+    await dir.create(recursive: true);
+    final file = File('${dir.path}${Platform.pathSeparator}$name');
+    final bytes = await download(file);
+    _cache[key] = _CachedAudio(file, bytes);
+    _cacheBytes += bytes;
+    _evictIfNeeded(protectKey: key);
     return file;
   }
 
-  /// Play an audio asset stored in VELORA. [assetId] is the stable key.
-  Future<void> playAsset(String assetId, {String? filename}) async {
-    final key = 'asset:$assetId';
-    if (currentKey == key && playing) {
-      await toggle();
-      return;
-    }
-    try {
-      final file = await _tempFile(key, 'velora_asset_$assetId${_extOf(filename ?? '.wav')}', () => api.assetBytes(assetId));
-      await _playFile(key, file);
-    } on ApiException catch (e) {
-      error = e.toString();
-      notifyListeners();
+  void _evictIfNeeded({String? protectKey}) {
+    while ((_cache.length > maxCacheEntries || _cacheBytes > maxCacheBytes) && _cache.isNotEmpty) {
+      final oldestKey = _cache.keys.firstWhere((k) => k != protectKey && k != currentKey, orElse: () => '');
+      if (oldestKey.isEmpty) break;
+      evictKey(oldestKey);
     }
   }
 
-  /// Play a voice reference recording.
-  Future<void> playVoiceReference(String voiceId) async {
-    final key = 'voice:$voiceId';
-    if (currentKey == key && playing) {
+  void evictKey(String key) {
+    final entry = _cache.remove(key);
+    if (entry == null) return;
+    _cacheBytes -= entry.bytes;
+    if (_cacheBytes < 0) _cacheBytes = 0;
+    try {
+      if (entry.file.existsSync()) entry.file.deleteSync();
+    } catch (_) {}
+  }
+
+  void evictAsset(String assetId) => evictKey('asset:$assetId');
+
+  /// Play or resume an audio asset stored in VELORA. [assetId] is the stable key.
+  Future<void> playAsset(String assetId, {String? filename}) async {
+    final key = 'asset:$assetId';
+    if (currentKey == key && error == null) {
       await toggle();
       return;
     }
     try {
-      final file = await _tempFile(key, 'velora_voice_$voiceId.wav', () => api.voiceAudio(voiceId));
+      final file = await _tempFile(
+        key,
+        'velora_asset_$assetId${_extOf(filename ?? '.wav')}',
+        (target) => api.downloadAssetToFile(assetId, target),
+      );
       await _playFile(key, file);
     } on ApiException catch (e) {
-      error = e.toString();
-      notifyListeners();
+      _setError(e.toString());
+    } catch (e) {
+      _setError('Could not load audio: $e');
+    }
+  }
+
+  /// Play or resume a voice reference recording.
+  Future<void> playVoiceReference(String voiceId) async {
+    final key = 'voice:$voiceId';
+    if (currentKey == key && error == null) {
+      await toggle();
+      return;
+    }
+    try {
+      final file = await _tempFile(
+        key,
+        'velora_voice_$voiceId.wav',
+        (target) => api.downloadVoiceAudio(voiceId, target),
+      );
+      await _playFile(key, file);
+    } on ApiException catch (e) {
+      _setError(e.toString());
+    } catch (e) {
+      _setError('Could not load voice reference: $e');
     }
   }
 
@@ -113,10 +179,14 @@ class AudioService extends ChangeNotifier {
 
   Future<void> toggle() async {
     if (currentKey == null) return;
-    if (playing) {
-      await _player.pause();
-    } else {
-      await _player.resume();
+    try {
+      if (playing) {
+        await _player.pause();
+      } else {
+        await _player.resume();
+      }
+    } catch (e) {
+      _setError('Playback toggle failed: $e');
     }
   }
 
@@ -126,7 +196,7 @@ class AudioService extends ChangeNotifier {
     final ms = maxMs > 0 ? target.inMilliseconds.clamp(0, maxMs) : target.inMilliseconds.clamp(0, 1 << 30);
     await _player.seek(Duration(milliseconds: ms));
     position = Duration(milliseconds: ms);
-    notifyListeners();
+    _notify();
   }
 
   Future<void> stop() async {
@@ -135,7 +205,8 @@ class AudioService extends ChangeNotifier {
     playing = false;
     position = Duration.zero;
     duration = Duration.zero;
-    notifyListeners();
+    error = null;
+    _notify();
   }
 
   bool isPlayingKey(String key) => currentKey == key && playing;
@@ -147,6 +218,14 @@ class AudioService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    for (final sub in _subs) {
+      sub.cancel();
+    }
+    _subs.clear();
+    for (final key in _cache.keys.toList()) {
+      evictKey(key);
+    }
     _player.dispose();
     super.dispose();
   }

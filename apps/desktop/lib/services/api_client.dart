@@ -101,6 +101,10 @@ class ApiClient {
       return asMap(await _decode(response));
     } on SocketException catch (e) {
       throw ApiException(0, 'offline', 'Cannot reach the VELORA backend. ${e.message}');
+    } on TimeoutException {
+      throw ApiException(0, 'timeout', 'The upload timed out before finishing.');
+    } on http.ClientException catch (e) {
+      throw ApiException(0, 'offline', 'Upload failed. ${e.message}');
     }
   }
 
@@ -113,6 +117,52 @@ class ApiClient {
       return response.bodyBytes;
     } on SocketException catch (e) {
       throw ApiException(0, 'offline', 'Cannot reach the VELORA backend. ${e.message}');
+    } on TimeoutException {
+      throw ApiException(0, 'timeout', 'The audio download timed out.');
+    } on http.ClientException catch (e) {
+      throw ApiException(0, 'offline', 'Download failed. ${e.message}');
+    }
+  }
+
+  /// Stream an audio/binary endpoint straight to [target] without buffering
+  /// the entire file into memory. Writes to a temporary sibling first.
+  Future<int> downloadToFile(String path, File target, {Map<String, String>? query}) async {
+    final part = File('${target.path}.part');
+    IOSink? sink;
+    try {
+      final request = http.Request('GET', _uri(path, query))..headers.addAll(_headers);
+      final streamed = await _http.send(request).timeout(const Duration(seconds: 120));
+      if (streamed.statusCode >= 400) {
+        final response = await http.Response.fromStream(streamed);
+        await _decode(response);
+      }
+      await target.parent.create(recursive: true);
+      sink = part.openWrite();
+      var total = 0;
+      await for (final chunk in streamed.stream.timeout(const Duration(seconds: 120))) {
+        sink.add(chunk);
+        total += chunk.length;
+      }
+      await sink.close();
+      sink = null;
+      if (await target.exists()) {
+        await target.delete();
+      }
+      await part.rename(target.path);
+      return total;
+    } on SocketException catch (e) {
+      throw ApiException(0, 'offline', 'Cannot reach the VELORA backend. ${e.message}');
+    } on TimeoutException {
+      throw ApiException(0, 'timeout', 'The audio download timed out.');
+    } on http.ClientException catch (e) {
+      throw ApiException(0, 'offline', 'Download failed. ${e.message}');
+    } finally {
+      if (sink != null) {
+        await sink.close();
+      }
+      try {
+        if (await part.exists()) await part.delete();
+      } catch (_) {}
     }
   }
 
@@ -153,6 +203,7 @@ class ApiClient {
   Future<Map<String, dynamic>> updateVoice(String id, Map<String, dynamic> fields) async => asMap(await _json('PUT', '/voices/$id', body: fields));
   Future<void> deleteVoice(String id) async => await _json('DELETE', '/voices/$id');
   Future<Uint8List> voiceAudio(String id) => _bytes('/voices/$id/audio');
+  Future<int> downloadVoiceAudio(String id, File target) => downloadToFile('/voices/$id/audio', target);
   Future<List<double>> voiceWaveform(String id) async {
     final data = asMap(await _json('GET', '/voices/$id/waveform'));
     return (data['peaks'] as List? ?? const []).map((e) => toDouble(e)).toList();
@@ -166,6 +217,7 @@ class ApiClient {
   Future<List<Map<String, dynamic>>> jobs({String? kind}) async => asMapList(await _json('GET', '/jobs', query: {if (kind != null) 'kind': kind}));
   Future<Map<String, dynamic>> cancelJob(String id) async => asMap(await _json('POST', '/jobs/$id/cancel'));
   Future<Uint8List> assetBytes(String id) => _bytes('/assets/$id');
+  Future<int> downloadAssetToFile(String id, File target) => downloadToFile('/assets/$id', target);
   Future<Map<String, dynamic>> assetInfo(String id) async => asMap(await _json('GET', '/assets/$id/info'));
   Future<List<double>> assetWaveform(String id) async {
     final data = asMap(await _json('GET', '/assets/$id/waveform'));

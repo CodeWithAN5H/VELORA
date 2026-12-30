@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -183,48 +184,12 @@ class _VoiceLabScreenState extends State<VoiceLabScreen> {
       final path = '${dir.path}${Platform.pathSeparator}recording.wav';
       await recorder.start(const RecordConfig(encoder: AudioEncoder.wav), path: path);
       if (!mounted) return;
-      bool stop = false;
-      String elapsed = '00:00';
-      final started = DateTime.now();
       await showVeloraDialog<void>(
         context: context,
         title: 'Record Reference Audio',
         width: 420,
-        content: StatefulBuilder(
-          builder: (context, setDialogState) {
-            if (!stop) {
-              Future.delayed(const Duration(milliseconds: 500), () {
-                if (!mounted) return;
-                final d = DateTime.now().difference(started);
-                setDialogState(() => elapsed = formatTime(d.inMilliseconds / 1000));
-              });
-            }
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 68,
-                  height: 68,
-                  decoration: BoxDecoration(color: VeloraColors.errorSoft, shape: BoxShape.circle, border: Border.all(color: VeloraColors.error.withValues(alpha: 0.4))),
-                  child: const Center(child: VeloraIcon('record', size: 28, color: VeloraColors.error)),
-                ),
-                const SizedBox(height: 14),
-                Text('Recording… $elapsed', style: veloraText(size: 14, weight: FontWeight.w600, mono: true)),
-                const SizedBox(height: 6),
-                Text('Read 10–30 seconds of clean speech. Keep the microphone steady.', textAlign: TextAlign.center, style: veloraText(size: 12, color: VeloraColors.textSecondary)),
-                const SizedBox(height: 14),
-                VeloraButton(
-                  label: 'Stop Recording',
-                  variant: VeloraButtonVariant.danger,
-                  iconSvg: 'stop',
-                  onPressed: () {
-                    stop = true;
-                    Navigator.of(context).pop();
-                  },
-                ),
-              ],
-            );
-          },
+        content: _RecordingDialog(
+          onStop: () => Navigator.of(context).pop(),
         ),
       );
       final savedPath = await recorder.stop();
@@ -829,4 +794,63 @@ class _VoiceCardState extends State<_VoiceCard> {
 List<Map<String, dynamic>> asListOfMaps(dynamic value) {
   if (value is List) return value.map((e) => asMap(e)).toList();
   return [];
+}
+
+class _RecordingDialog extends StatefulWidget {
+  const _RecordingDialog({required this.onStop});
+  final VoidCallback onStop;
+
+  @override
+  State<_RecordingDialog> createState() => _RecordingDialogState();
+}
+
+class _RecordingDialogState extends State<_RecordingDialog> {
+  final DateTime _started = DateTime.now();
+  Timer? _timer;
+  String _elapsed = '00:00';
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (!mounted) return;
+      final d = DateTime.now().difference(_started);
+      setState(() => _elapsed = formatTime(d.inMilliseconds / 1000));
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 68,
+          height: 68,
+          decoration: BoxDecoration(color: VeloraColors.errorSoft, shape: BoxShape.circle, border: Border.all(color: VeloraColors.error.withValues(alpha: 0.4))),
+          child: const Center(child: VeloraIcon('record', size: 28, color: VeloraColors.error)),
+        ),
+        const SizedBox(height: 14),
+        Text('Recording… $_elapsed', style: veloraText(size: 14, weight: FontWeight.w600, mono: true)),
+        const SizedBox(height: 6),
+        Text('Read 10–30 seconds of clean speech. Keep the microphone steady.', textAlign: TextAlign.center, style: veloraText(size: 12, color: VeloraColors.textSecondary)),
+        const SizedBox(height: 14),
+        VeloraButton(
+          label: 'Stop Recording',
+          variant: VeloraButtonVariant.danger,
+          iconSvg: 'stop',
+          onPressed: () {
+            _timer?.cancel();
+            widget.onStop();
+          },
+        ),
+      ],
+    );
+  }
 }

@@ -98,7 +98,6 @@ class _GenerateScreenState extends State<GenerateScreen> {
   @override
   void initState() {
     super.initState();
-    _scriptController.addListener(() => setState(() {}));
     WidgetsBinding.instance.addPostFrameCallback((_) => _initDefaults());
   }
 
@@ -411,8 +410,6 @@ class _GenerateScreenState extends State<GenerateScreen> {
   }
 
   Widget _buildMain(AppState app, Map<String, dynamic>? model, Map<String, dynamic> caps, bool supportsCloning, bool supportsEmotion, bool supportsStyle) {
-    final text = _scriptController.text;
-    final chars = text.length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
@@ -470,7 +467,14 @@ class _GenerateScreenState extends State<GenerateScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        VeloraBadge('$chars chars · ~${_estimatedSeconds.toStringAsFixed(0)}s', height: 21, fontSize: 10.5),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: _scriptController,
+                          builder: (_, value, __) {
+                            final chars = value.text.length;
+                            final estSec = _estimatedSeconds;
+                            return VeloraBadge('$chars chars · ~${estSec.toStringAsFixed(0)}s', height: 21, fontSize: 10.5);
+                          },
+                        ),
                         const SizedBox(width: 4),
                         VeloraButton(
                           label: 'Clear',

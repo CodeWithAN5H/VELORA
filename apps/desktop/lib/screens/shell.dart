@@ -68,11 +68,15 @@ class _StudioShellState extends State<StudioShell> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
-    final app = context.watch<AppState>();
-    final entry = _allEntries.firstWhere((e) => e.index == app.screenIndex, orElse: () => _allEntries.first);
-    final reduced = MediaQuery.disableAnimationsOf(context) || app.reducedMotion;
-    if (app.screenIndex != _lastIndex) {
-      _lastIndex = app.screenIndex;
+    final screenIndex = context.select<AppState, int>((a) => a.screenIndex);
+    final sidebarCollapsed = context.select<AppState, bool>((a) => a.sidebarCollapsed);
+    final safeMode = context.select<AppState, bool>((a) => a.safeMode);
+    final backendState = context.select<AppState, String>((a) => a.backendState);
+    final reducedMotion = context.select<AppState, bool>((a) => a.reducedMotion);
+    final entry = _allEntries.firstWhere((e) => e.index == screenIndex, orElse: () => _allEntries.first);
+    final reduced = MediaQuery.disableAnimationsOf(context) || reducedMotion;
+    if (screenIndex != _lastIndex) {
+      _lastIndex = screenIndex;
       if (reduced) {
         _screenController.value = 1;
       } else {
@@ -85,26 +89,26 @@ class _StudioShellState extends State<StudioShell> with SingleTickerProviderStat
         children: [
           Row(
             children: [
-              _Sidebar(collapsed: app.sidebarCollapsed),
+              _Sidebar(collapsed: sidebarCollapsed),
               Expanded(
                 child: Column(
                   children: [
                     _TopBar(entry: entry),
-                    if (app.safeMode || app.backendState == 'offline')
+                    if (safeMode || backendState == 'offline')
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                         child: VeloraBanner(
                           type: 'warning',
-                          text: app.safeMode
+                          text: safeMode
                               ? 'Safe Mode: the local backend is off. Browsing the interface only. Choose Retry to connect.'
                               : 'The local backend is offline. Your work is safe on disk. Start the backend and retry.',
                           action: VeloraButton(
-                            label: app.safeMode ? 'Exit Safe Mode' : 'Retry',
+                            label: safeMode ? 'Exit Safe Mode' : 'Retry',
                             size: VeloraButtonSize.sm,
                             variant: VeloraButtonVariant.secondary,
                             onPressed: () async {
+                              final app = context.read<AppState>();
                               if (app.safeMode) {
-                                // Re-run startup through Retry: safeMode resets inside initialize.
                                 app.safeMode = false;
                                 app.toast('Reconnecting to the local backend…');
                                 await app.retryConnection();
@@ -120,7 +124,7 @@ class _StudioShellState extends State<StudioShell> with SingleTickerProviderStat
                         opacity: reduced ? const AlwaysStoppedAnimation(1) : _fade,
                         child: SlideTransition(
                           position: reduced ? const AlwaysStoppedAnimation(Offset.zero) : _slide,
-                          child: IndexedStack(index: app.screenIndex, children: _screens),
+                          child: IndexedStack(index: screenIndex, children: _screens),
                         ),
                       ),
                     ),
@@ -144,7 +148,7 @@ class _Sidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final app = context.watch<AppState>();
+    final app = context.read<AppState>();
     final width = collapsed ? VeloraLayout.sidebarCollapsedWidth : VeloraLayout.sidebarWidth;
     return AnimatedContainer(
       duration: VeloraMotion.drawer,
@@ -214,7 +218,8 @@ class _Sidebar extends StatelessWidget {
   }
 
   Widget _group(BuildContext context, String label, List<_NavEntry> entries, bool collapsed) {
-    final app = context.watch<AppState>();
+    final screenIndex = context.select<AppState, int>((a) => a.screenIndex);
+    final app = context.read<AppState>();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -226,7 +231,7 @@ class _Sidebar extends StatelessWidget {
         else
           const SizedBox(height: 10),
         ...entries.map((e) {
-          final active = app.screenIndex == e.index;
+          final active = screenIndex == e.index;
           return Padding(
             padding: const EdgeInsets.only(bottom: 2),
             child: _NavButton(entry: e, active: active, collapsed: collapsed, onTap: () => app.navigate(e.index)),
@@ -333,6 +338,16 @@ class _AnimatedNavIconState extends State<_AnimatedNavIcon> with SingleTickerPro
   Widget build(BuildContext context) {
     final icon = VeloraIcon(widget.icon, size: 16, color: widget.color);
     if (widget.index != 0) return icon;
+    final reduced = MediaQuery.disableAnimationsOf(context) || context.select<AppState, bool>((a) => a.reducedMotion);
+    if (reduced || !widget.active) {
+      if (_controller.isAnimating) {
+        _controller.stop();
+        _controller.value = 0;
+      }
+      return icon;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) => Transform.scale(scaleY: 1 + 0.12 * (1 - _controller.value), child: child),
@@ -347,14 +362,20 @@ class _EngineCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final app = context.watch<AppState>();
-    final loaded = app.loadedModel;
-    final gpu = app.gpuInfo;
-    final dotColor = loaded != null ? VeloraColors.success : (app.backendState == 'online' ? VeloraColors.warning : VeloraColors.textMuted);
-    final name = loaded != null ? loaded['name']?.toString() ?? '' : (app.backendState == 'online' ? 'No model loaded' : 'Backend offline');
-    final meta = gpu != null
-        ? 'CUDA · ${(toDouble(gpu['vram_used_gb'])).toStringAsFixed(1)} / ${(toDouble(gpu['vram_total_gb'])).toStringAsFixed(0)} GB'
-        : (loaded != null ? '${(loaded['device'] ?? 'cpu').toString().toUpperCase()} · CPU' : 'Open Settings');
+    final loadedId = context.select<AppState, String>((a) => a.loadedModelId);
+    final loadedName = context.select<AppState, String>((a) => a.loadedModel?['name']?.toString() ?? '');
+    final loadedDevice = context.select<AppState, String>((a) => a.loadedModel?['device']?.toString() ?? 'cpu');
+    final gpuAvailable = context.select<AppState, bool>((a) => a.gpuInfo != null);
+    final vramUsed = context.select<AppState, double>((a) => toDouble(a.gpuInfo?['vram_used_gb']));
+    final vramTotal = context.select<AppState, double>((a) => toDouble(a.gpuInfo?['vram_total_gb']));
+    final backendState = context.select<AppState, String>((a) => a.backendState);
+    final app = context.read<AppState>();
+    final hasLoaded = loadedId.isNotEmpty;
+    final dotColor = hasLoaded ? VeloraColors.success : (backendState == 'online' ? VeloraColors.warning : VeloraColors.textMuted);
+    final name = hasLoaded ? loadedName : (backendState == 'online' ? 'No model loaded' : 'Backend offline');
+    final meta = gpuAvailable
+        ? 'CUDA · ${vramUsed.toStringAsFixed(1)} / ${vramTotal.toStringAsFixed(0)} GB'
+        : (hasLoaded ? '${loadedDevice.toUpperCase()} · CPU' : 'Open Settings');
     return Tooltip(
       message: collapsed ? name : '',
       child: MouseRegion(
@@ -396,9 +417,15 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final app = context.watch<AppState>();
-    final loaded = app.loadedModel;
-    final gpu = app.gpuInfo;
+    final loadedId = context.select<AppState, String>((a) => a.loadedModelId);
+    final loadedName = context.select<AppState, String>((a) => a.loadedModel?['name']?.toString() ?? '');
+    final gpuAvailable = context.select<AppState, bool>((a) => a.gpuInfo != null);
+    final vramUsed = context.select<AppState, double>((a) => toDouble(a.gpuInfo?['vram_used_gb']));
+    final vramTotal = context.select<AppState, double>((a) => toDouble(a.gpuInfo?['vram_total_gb']));
+    final backendState = context.select<AppState, String>((a) => a.backendState);
+    final sidebarCollapsed = context.select<AppState, bool>((a) => a.sidebarCollapsed);
+    final app = context.read<AppState>();
+    final hasLoaded = loadedId.isNotEmpty;
     return Container(
       height: VeloraLayout.headerHeight,
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -408,7 +435,7 @@ class _TopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (app.sidebarCollapsed) ...[
+          if (sidebarCollapsed) ...[
             VeloraIconButton(iconSvg: 'sidebar-collapse', tooltip: 'Expand sidebar', onPressed: app.toggleSidebar, size: 28),
             const SizedBox(width: 8),
           ],
@@ -423,19 +450,19 @@ class _TopBar extends StatelessWidget {
               ],
             ),
           ),
-          if (app.backendState == 'online') ...[
+          if (backendState == 'online') ...[
             _TelemetryPill(
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  StatusDot(color: loaded != null ? VeloraColors.success : VeloraColors.warning),
+                  StatusDot(color: hasLoaded ? VeloraColors.success : VeloraColors.warning),
                   const SizedBox(width: 6),
                   RichText(
                     text: TextSpan(
                       style: veloraText(size: 11.5, color: VeloraColors.textSecondary),
                       children: [
-                        TextSpan(text: loaded != null ? 'Ready' : 'Idle', style: veloraText(size: 11.5, weight: FontWeight.w600)),
-                        TextSpan(text: ' · ${loaded != null ? (loaded['name'] ?? '').toString().split(' (').first : 'no model'}'),
+                        TextSpan(text: hasLoaded ? 'Ready' : 'Idle', style: veloraText(size: 11.5, weight: FontWeight.w600)),
+                        TextSpan(text: ' · ${hasLoaded ? loadedName.split(' (').first : 'no model'}'),
                       ],
                     ),
                   ),
@@ -452,7 +479,7 @@ class _TopBar extends StatelessWidget {
                   const VeloraIcon('nav-developer-hub', size: 12, color: VeloraColors.textMuted),
                   const SizedBox(width: 6),
                   Text(
-                    gpu != null ? '${toDouble(gpu['vram_used_gb']).toStringAsFixed(1)} / ${toDouble(gpu['vram_total_gb']).toStringAsFixed(0)} GB' : 'CPU mode',
+                    gpuAvailable ? '${vramUsed.toStringAsFixed(1)} / ${vramTotal.toStringAsFixed(0)} GB' : 'CPU mode',
                     style: veloraText(size: 11.5, color: VeloraColors.textSecondary, mono: true),
                   ),
                 ],
@@ -490,8 +517,9 @@ class _TelemetryPill extends StatelessWidget {
 class _NotificationsButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    final app = context.watch<AppState>();
-    final hasNew = app.notifications.isNotEmpty;
+    final notifications = context.select<AppState, List<Map<String, dynamic>>>((a) => a.notifications);
+    final app = context.read<AppState>();
+    final hasNew = notifications.isNotEmpty;
     return Stack(
       clipBehavior: Clip.none,
       children: [

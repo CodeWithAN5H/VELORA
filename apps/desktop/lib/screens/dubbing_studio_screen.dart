@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -49,10 +50,51 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
   bool _autoFit = false;
   bool _includeSubtitles = true;
 
+  // Persistent inspector controllers (prevent rebuild cursor reset & leaks).
+  final _sourceController = TextEditingController();
+  final _translatedController = TextEditingController();
+  final _sourceFocus = FocusNode();
+  final _translatedFocus = FocusNode();
+  String? _boundSegmentId;
+  Timer? _saveDebounce;
+  String? _pendingSaveSegId;
+  String? _pendingSource;
+  String? _pendingTranslated;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _reload());
+  }
+
+  @override
+  void dispose() {
+    _flushPendingSave();
+    _saveDebounce?.cancel();
+    _sourceController.dispose();
+    _translatedController.dispose();
+    _sourceFocus.dispose();
+    _translatedFocus.dispose();
+    super.dispose();
+  }
+
+  void _syncInspectorControllers(Map<String, dynamic>? seg) {
+    final nextId = seg?['id']?.toString();
+    if (nextId != _boundSegmentId) {
+      _flushPendingSave();
+      _boundSegmentId = nextId;
+      _sourceController.text = (seg?['source_text'] ?? '').toString();
+      _translatedController.text = (seg?['translated_text'] ?? '').toString();
+    } else if (seg != null) {
+      if (!_sourceFocus.hasFocus && _pendingSource == null) {
+        final remote = (seg['source_text'] ?? '').toString();
+        if (_sourceController.text != remote) _sourceController.text = remote;
+      }
+      if (!_translatedFocus.hasFocus && _pendingTranslated == null) {
+        final remote = (seg['translated_text'] ?? '').toString();
+        if (_translatedController.text != remote) _translatedController.text = remote;
+      }
+    }
   }
 
   Future<void> _reload({String? selectId}) async {
@@ -420,15 +462,43 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
     }
   }
 
-  Future<void> _saveTranscriptFields(Map<String, dynamic> seg, {String? source, String? translated}) async {
+  void _scheduleTranscriptSave(Map<String, dynamic> seg, {String? source, String? translated}) {
+    final segId = seg['id'].toString();
+    if (_pendingSaveSegId != null && _pendingSaveSegId != segId) {
+      _flushPendingSave();
+    }
+    _pendingSaveSegId = segId;
+    if (source != null) {
+      _pendingSource = source;
+      seg['source_text'] = source;
+    }
+    if (translated != null) {
+      _pendingTranslated = translated;
+      seg['translated_text'] = translated;
+    }
+    _saveDebounce?.cancel();
+    _saveDebounce = Timer(const Duration(milliseconds: 400), _flushPendingSave);
+  }
+
+  Future<void> _flushPendingSave() async {
+    _saveDebounce?.cancel();
+    _saveDebounce = null;
+    final segId = _pendingSaveSegId;
+    final source = _pendingSource;
+    final translated = _pendingTranslated;
+    _pendingSaveSegId = null;
+    _pendingSource = null;
+    _pendingTranslated = null;
+    if (segId == null || (source == null && translated == null)) return;
+    if (!mounted) return;
     final app = context.read<AppState>();
     try {
-      await app.api.updateDubbingSegment(seg['id'].toString(), {
+      await app.api.updateDubbingSegment(segId, {
         if (source != null) 'source_text': source,
         if (translated != null) 'translated_text': translated,
       });
     } catch (e) {
-      app.toastError(e);
+      if (mounted) app.toastError(e);
     }
   }
 
@@ -652,8 +722,7 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
     final syncOk = timing['on_sync'] == true;
     final speakers = _segments.map((s) => (s['speaker'] ?? 'Speaker 1').toString()).toSet().toList()..sort();
     final voices = app.usableVoices;
-    final sourceController = TextEditingController(text: (seg['source_text'] ?? '').toString());
-    final translatedController = TextEditingController(text: (seg['translated_text'] ?? '').toString());
+    _syncInspectorControllers(seg);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 20),
       child: Column(
@@ -727,18 +796,20 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
           const FieldLabel('Source Transcript'),
           const SizedBox(height: 6),
           VeloraTextarea(
-            controller: sourceController,
+            controller: _sourceController,
+            focusNode: _sourceFocus,
             minLines: 2,
-            onChanged: (v) => _saveTranscriptFields(seg, source: v),
+            onChanged: (v) => _scheduleTranscriptSave(seg, source: v),
           ),
           const SizedBox(height: 10),
           FieldLabel('Adapted Dubbing Line (${targetLang.toUpperCase()})'),
           const SizedBox(height: 6),
           VeloraTextarea(
-            controller: translatedController,
+            controller: _translatedController,
+            focusNode: _translatedFocus,
             minLines: 2,
             hint: 'Translate or edit the spoken line…',
-            onChanged: (v) => _saveTranscriptFields(seg, translated: v),
+            onChanged: (v) => _scheduleTranscriptSave(seg, translated: v),
           ),
           const SizedBox(height: 10),
           Row(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'screens/launch_intro.dart';
+import 'services/audio_service.dart';
 import 'state/app_state.dart';
 import 'theme/velora.dart';
 
@@ -16,8 +17,11 @@ class VeloraApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider<AppState>.value(
-      value: state,
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppState>.value(value: state),
+        ChangeNotifierProvider<AudioService>.value(value: state.audio),
+      ],
       child: MaterialApp(
         title: 'VELORA — Voice, Reimagined.',
         debugShowCheckedModeBanner: false,

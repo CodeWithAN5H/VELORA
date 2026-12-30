@@ -24,7 +24,10 @@ class InitStep {
 /// Global application state: backend connection, library caches, navigation, toasts.
 class AppState extends ChangeNotifier {
   AppState({ApiClient? api}) : api = api ?? ApiClient() {
-    audio = AudioService(this.api);
+    audio = AudioService(
+      this.api,
+      onError: (msg) => toast(msg, type: 'error'),
+    );
   }
 
   final ApiClient api;

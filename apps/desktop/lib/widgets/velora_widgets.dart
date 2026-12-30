@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 
+import '../services/audio_service.dart';
 import '../state/app_state.dart';
 import '../theme/velora.dart';
 import '../utils/format.dart';
@@ -388,8 +389,9 @@ class _VeloraInputState extends State<VeloraInput> {
 }
 
 class VeloraTextarea extends StatefulWidget {
-  const VeloraTextarea({super.key, this.controller, this.hint, this.onChanged, this.enabled = true, this.minLines = 3, this.style, this.focusedBorder = VeloraColors.accent});
+  const VeloraTextarea({super.key, this.controller, this.focusNode, this.hint, this.onChanged, this.enabled = true, this.minLines = 3, this.style, this.focusedBorder = VeloraColors.accent});
   final TextEditingController? controller;
+  final FocusNode? focusNode;
   final String? hint;
   final ValueChanged<String>? onChanged;
   final bool enabled;
@@ -420,6 +422,7 @@ class _VeloraTextareaState extends State<VeloraTextarea> {
           onFocusChange: (v) => setState(() => _focused = v),
           child: TextField(
             controller: widget.controller,
+            focusNode: widget.focusNode,
             enabled: widget.enabled,
             onChanged: widget.onChanged,
             minLines: widget.minLines,
@@ -1053,39 +1056,51 @@ class PlayerStrip extends StatefulWidget {
 class _PlayerStripState extends State<PlayerStrip> {
   @override
   Widget build(BuildContext context) {
-    final audio = context.watch<AppState>().audio;
+    final audio = context.watch<AudioService>();
     final isCurrent = audio.currentKey == widget.audioKey;
     final playing = isCurrent && audio.playing;
     final progress = isCurrent && audio.duration.inMilliseconds > 0 ? audio.progressFor(widget.audioKey) : 0.0;
     final posSec = isCurrent ? audio.position.inMilliseconds / 1000.0 : 0.0;
     final durSec = isCurrent && audio.duration.inMilliseconds > 0 ? audio.duration.inMilliseconds / 1000.0 : widget.durationSeconds;
+    final err = isCurrent ? audio.error : null;
 
     return Container(
       padding: EdgeInsets.symmetric(horizontal: widget.compact ? 8 : 10, vertical: 8),
       decoration: widget.darkWell
-          ? BoxDecoration(color: VeloraColors.recessed, borderRadius: BorderRadius.circular(10), border: Border.all(color: VeloraColors.borderSubtle))
+          ? BoxDecoration(color: VeloraColors.recessed, borderRadius: BorderRadius.circular(10), border: Border.all(color: err != null ? VeloraColors.error : VeloraColors.borderSubtle))
           : null,
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _PlayButton(playing: playing, size: widget.height >= 44 ? 38 : 30, onTap: () async {
-            await widget.onPlayToggle();
-          }),
-          const SizedBox(width: 10),
-          Expanded(
-            child: WaveformView(
-              peaks: widget.peaks,
-              progress: progress,
-              height: widget.height,
-              playing: playing,
-              onSeek: widget.onSeekFraction == null || !isCurrent
-                  ? null
-                  : (f) {
-                      context.read<AppState>().audio.seek(Duration(milliseconds: (f * widget.durationSeconds * 1000).round()));
-                    },
-            ),
+          Row(
+            children: [
+              _PlayButton(playing: playing, size: widget.height >= 44 ? 38 : 30, onTap: () async {
+                await widget.onPlayToggle();
+              }),
+              const SizedBox(width: 10),
+              Expanded(
+                child: WaveformView(
+                  peaks: widget.peaks,
+                  progress: progress,
+                  height: widget.height,
+                  playing: playing,
+                  onSeek: widget.onSeekFraction == null || !isCurrent
+                      ? null
+                      : (f) {
+                          context.read<AudioService>().seek(Duration(milliseconds: (f * widget.durationSeconds * 1000).round()));
+                        },
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text('${formatTime(posSec)} / ${formatTime(durSec)}', style: veloraText(size: 11.5, color: VeloraColors.textSecondary, mono: true)),
+            ],
           ),
-          const SizedBox(width: 10),
-          Text('${formatTime(posSec)} / ${formatTime(durSec)}', style: veloraText(size: 11.5, color: VeloraColors.textSecondary, mono: true)),
+          if (err != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(err, maxLines: 2, overflow: TextOverflow.ellipsis, style: veloraText(size: 11, color: VeloraColors.error)),
+            ),
         ],
       ),
     );
@@ -1185,7 +1200,7 @@ class ToastHost extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final toasts = context.watch<AppState>().toasts;
+    final toasts = context.select<AppState, List<ToastItem>>((a) => a.toasts);
     return Positioned(
       right: 20,
       bottom: 20,
