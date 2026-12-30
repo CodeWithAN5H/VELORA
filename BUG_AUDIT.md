@@ -610,6 +610,18 @@ Do not begin fixes until this audit is reviewed and approved. Recommended execut
   - Live listening check for VoxCPM2 retry/warning (`VEL-004`), soft consonant tails (`VEL-012`), pause/resume (`VEL-010`), Voice Lab recording dialog (`VEL-006`), and WebSocket live progress (`VEL-025`).
   - `test_sdk_against_live_server` (requires `ffmpeg` on `PATH` or `VELORA_FFMPEG_BIN`).
 
+### Live Host Verification Record (2026-12-30, post-FFmpeg install)
+- **FFmpeg / FFprobe installed via `winget`:** `Gyan.FFmpeg` v9.1 at `C:\Users\alfa\AppData\Local\Microsoft\WinGet\Links\ffmpeg.exe` & `ffprobe.exe` (verified in a fresh PowerShell session with updated `PATH`).
+- **Complete Python test suite (`pytest` with FFmpeg 9.1 on `PATH`):** **54 passed, 0 failed in 59.85 s** (all 13 previously FFmpeg-blocked tests passed with zero code changes needed).
+- **Live `VEL-002` (`ffmpeg.mux_video` `tpad=stop_mode=clone` + `mov_text` subtitles):** **Verified live** — 2.0 s H.264 video muxed with 2.45 s WAV + SRT produced `video_dur=2.440 s`, `audio_dur=2.450 s`, `subtitle=True`, `tail_2.08_2.38_rms=0.3182` (full trailing tone preserved past 2.0 s).
+- **Live `VEL-027` (single-pass `ffmpeg.loudnorm` tail & duration check):** **Cleared / Not a bug** — `1.0 s -> 1.0000 s (delta=+0.00 ms, rel_shift=-0.00 dB)`, `3.0 s -> 3.0000 s (delta=+0.00 ms, rel_shift=-0.00 dB)`, `10.0 s -> 10.0000 s (delta=+0.00 ms, rel_shift=+0.04 dB)`.
+- **Live `VEL-025` (real TCP `/v1/ws` WebSocket):** **Verified live** — received initial `status` event (`loaded_model_id`, `gpu`, `active_jobs`) and live pushed `job.progress` event over TCP.
+- **Live launcher FFmpeg integration:** `Start-VELORA.ps1` printed `FFmpeg detected: C:\Users\alfa\AppData\Local\Microsoft\WinGet\Links` and `/v1/status` reported `ffmpeg_available=True`.
+- **Remaining unverified interactive / GPU host checks:**
+  - `VEL-028` — Live RTX 3060 VoxCPM2 `max_len` cap on slow/punctuation-heavy short strings.
+  - `VEL-029` — Flutter DevTools frame-time profile of `audioplayers_windows` during rapid clip switching.
+  - Interactive GUI / listening checks: VoxCPM2 seed + abrupt-end retry (`VEL-003`, `VEL-004`), soft consonant tails (`VEL-012`), live pause/resume (`VEL-010`), Voice Lab recording dialog 15 s soak test (`VEL-006`), Dubbing Studio cursor persistence (`VEL-007`), and clean Windows 11 PC test without this repository.
+
 ### Final Packaging & Repository Verification Record (2026-12-30)
 - **Git tracking fixed:** Changed `.gitignore:37-71` unanchored rules `data/`, `storage/`, `models/`, `backups/` to anchored `/data/`, `/storage/`, `/models/`, `/backups/` so `core/velora_core/storage/` (`__init__.py`, `backup.py`, `db.py`, `paths.py`) is properly tracked in Git without tracking runtime user folders.
 - **Portability verdict (honest):** `dist/VELORA-windows-x64/` is **NOT a standalone frozen backend package**. It contains the Flutter Windows desktop client, Visual C++ 2022 CRT DLLs, hardened launcher scripts (`Launch-VELORA.cmd`, `Start-VELORA.ps1`), `README-WINDOWS.txt`, and license notices (`LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`, `MODEL_LICENSES.md`). It does **not** bundle Python, PyTorch, VoxCPM2, Piper, FFmpeg, or model weights (`PyInstaller` is not installed in `.venv`). It requires either launching inside this repo (explicitly announced dev `.venv` fallback), installing `velora-api` on `PATH` (`pip install -e .`), or supplying `-BackendExe` / a future `backend\velora-api.exe` sidecar.
@@ -618,9 +630,7 @@ Do not begin fixes until this audit is reviewed and approved. Recommended execut
   - `test2_ffmpeg_warn=True`, `test2_health_ok=True`, `test2_models_override_set=True`
   - `test3_waveform_persisted_after_restart=True`, `test3_models_persisted_after_restart=True`
   - `test4_cleanup_before=0_after=0` (clean backend shutdown, zero orphaned processes)
-- **Final Python test suite (54 tests):** **41 passed, 13 failed** — all 13 failures are strictly missing `ffmpeg.exe` on this machine (`test_dialogue_workshop_units.py::test_dialogue_project_crud_and_scene_lines`, `test_dubbing.py` [5], `test_voices_workshop.py` [3], `test_integrations.py::test_sdk_against_live_server`, `test_piper_generation.py` [3]). Non-FFmpeg Piper ONNX tests (`load/unload`, `pause_ms`, `CLI generate`) all passed.
 - **Final Flutter suite:** `flutter analyze --no-fatal-infos` → **0 errors, 0 warnings** (42 info-level lints); `flutter test` → **4 / 4 passed**.
-- **Pending Windows-host checks (kept unverified):** All FFmpeg-dependent tests (13 pytest tests above), `VEL-027` (single-pass `loudnorm`), `VEL-028` (VoxCPM2 `max_len`), `VEL-029` (`audioplayers_windows` DevTools profile), live `tpad` MP4 muxing, live RTX 3060 VoxCPM2 retry/warning run, live pause/resume & recording dialog soak test, and live WebSocket job progress.
 
 ---
 
