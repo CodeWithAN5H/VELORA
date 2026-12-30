@@ -319,12 +319,26 @@ class ModelManager:
             stop_poll = threading.Event()
 
             def poll() -> None:
+                last_size = -1
+                last_msg = ""
+                last_ts = time.monotonic()
                 while not stop_poll.is_set():
+                    now = time.monotonic()
                     size = self._dir_size(tmp_target)
+                    dt = max(now - last_ts, 1e-3)
+                    if last_size >= 0 and size >= last_size:
+                        speed = (size - last_size) / dt
+                        state["speed_bps"] = round(speed, 1)
                     state["downloaded_bytes"] = size
                     if expected > 0:
                         state["percent"] = round(min(99.0, size / expected * 100), 1)
-                    time.sleep(0.5)
+                    msg = str(state.get("message") or "")
+                    if size != last_size or msg != last_msg:
+                        self._emit("model.download.progress", dict(state))
+                        last_size = size
+                        last_msg = msg
+                        last_ts = now
+                    stop_poll.wait(0.5)
 
             poller = threading.Thread(target=poll, daemon=True)
             poller.start()

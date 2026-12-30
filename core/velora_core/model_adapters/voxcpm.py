@@ -185,18 +185,29 @@ class VoxCPMAdapter(ModelAdapter):
 
         text = request.text
         control_parts: list[str] = []
+        instruction_text = (request.instruction or "").strip() if caps.style_instructions else ""
         if request.emotion and request.emotion != "neutral" and caps.emotion_control:
-            control_parts.append(request.emotion)
-        if request.instruction and caps.style_instructions:
-            control_parts.append(request.instruction.strip())
-        if control_parts:
-            # VoxCPM2 voice-design / controllable cloning: parenthesized control instruction
-            # is prepended to the text to synthesize.
-            text = f"({', '.join(control_parts)}){text}"
+            # Avoid duplicating the emotion keyword when build_instruction() already included it.
+            em_low = request.emotion.strip().lower()
+            em_stem = em_low[:-3] if em_low.endswith("ing") and len(em_low) > 5 else em_low
+            if not instruction_text or (em_low not in instruction_text.lower() and em_stem not in instruction_text.lower()):
+                control_parts.append(request.emotion)
+        if instruction_text:
+            control_parts.append(instruction_text)
+        has_style_control = bool(control_parts)
+        if has_style_control:
+            # Official VoxCPM2 format: "(control description) target text"
+            text = f"({', '.join(control_parts)}) {text}"
+
+        cfg_val = float(request.cfg_value)
+        if has_style_control and abs(cfg_val - 2.0) < 1e-3:
+            # Stronger guidance helps style instructions (e.g. whispering, calm)
+            # stick consistently, especially alongside reference_wav_path.
+            cfg_val = 2.5 if request.reference_audio else 2.2
 
         kwargs = {
             "text": text,
-            "cfg_value": float(request.cfg_value),
+            "cfg_value": cfg_val,
             "inference_timesteps": int(request.inference_timesteps),
         }
         if request.reference_audio:

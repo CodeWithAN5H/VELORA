@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import random
 import re
 import shutil
 import time
@@ -350,74 +351,91 @@ class GenerationService:
         truncated_warning = False
         tail_vs_speech_db: float | None = None
         warnings: list[str] = []
-        for idx, seg in enumerate(segments):
-            if ctx:
-                ctx.check_cancel()
-            progress(10 + (80.0 * idx / max(1, len(segments))), f"Synthesizing segment {idx + 1} of {len(segments)}")
-            seg_emotion = seg.get("emotion_override") or preset.id
-            if seg.get("emotion_override") and not (caps.emotion_control or caps.style_instructions):
-                msg = f"Inline cue [{seg['emotion_override']}] ignored: {adapter.spec.name} does not support emotion cues."
-                if msg not in warnings:
-                    warnings.append(msg)
-            if seg.get("emphasis") and not caps.emphasis:
-                msg = f"Inline cue [emphasis] ignored: {adapter.spec.name} does not support emphasis cues."
-                if msg not in warnings:
-                    warnings.append(msg)
-            instruction = None
-            if caps.style_instructions:
-                instruction = build_instruction(
+        # Keep one deterministic session seed across every segment of a single generation
+        # so multi-segment speech never randomly shifts voice identity or style.
+        session_seed = int(req.seed) if req.seed is not None else random.randrange(2**31 - 1)
+        seg_reference_audio = reference_audio
+        anchor_path: Path | None = None
+        speaker_anchored = False
+        try:
+            for idx, seg in enumerate(segments):
+                if ctx:
+                    ctx.check_cancel()
+                progress(10 + (80.0 * idx / max(1, len(segments))), f"Synthesizing segment {idx + 1} of {len(segments)}")
+                seg_emotion = seg.get("emotion_override") or preset.id
+                if seg.get("emotion_override") and not (caps.emotion_control or caps.style_instructions):
+                    msg = f"Inline cue [{seg['emotion_override']}] ignored: {adapter.spec.name} does not support emotion cues."
+                    if msg not in warnings:
+                        warnings.append(msg)
+                if seg.get("emphasis") and not caps.emphasis:
+                    msg = f"Inline cue [emphasis] ignored: {adapter.spec.name} does not support emphasis cues."
+                    if msg not in warnings:
+                        warnings.append(msg)
+                instruction = None
+                if caps.style_instructions:
+                    instruction = build_instruction(
+                        emotion=seg_emotion,
+                        intensity=req.intensity,
+                        style=req.style,
+                        custom_instruction=req.instruction,
+                    ) or None
+                syn_req = SynthesisRequest(
+                    text=seg["text"],
+                    language=lang_code,
+                    reference_audio=seg_reference_audio,
+                    builtin_voice=req.builtin_voice,
                     emotion=seg_emotion,
-                    intensity=req.intensity,
-                    style=req.style,
-                    custom_instruction=req.instruction,
-                ) or None
-            syn_req = SynthesisRequest(
-                text=seg["text"],
-                language=lang_code,
-                reference_audio=reference_audio,
-                builtin_voice=req.builtin_voice,
-                emotion=seg_emotion,
-                instruction=instruction,
-                pace=req.pace,
-                pause_ms=pause_ms,
-                emphasis=bool(seg.get("emphasis")),
-                seed=req.seed,
-                cfg_value=req.cfg_value,
-                inference_timesteps=req.inference_timesteps,
-            )
-            result = adapter.synthesize(syn_req)
-            if isinstance(result.meta, dict):
-                engine_attempts += int(result.meta.get("attempts") or 1)
-                if result.meta.get("truncated_warning"):
-                    truncated_warning = True
-                    warnings.append(
-                        f"Segment {idx + 1} may have ended abruptly (engine stopped before natural decay)."
-                    )
-                if "tail_vs_speech_db" in result.meta:
-                    tail_vs_speech_db = float(result.meta["tail_vs_speech_db"])
-            else:
-                engine_attempts += 1
-            chunk = np.asarray(result.samples, dtype=np.float32)
-            if chunk.ndim == 2:
-                chunk = chunk.mean(axis=1)
-            if sample_rate is None:
-                sample_rate = int(result.sample_rate)
-            elif int(result.sample_rate) != sample_rate:
-                # Resample through FFmpeg to keep a single sample rate.
-                tmp_in = self.storage.dir("cache") / f".resample-{new_id('r')}.wav"
-                tmp_out = tmp_in.with_name(tmp_in.stem + "-out.wav")
-                try:
-                    wav.save_audio(tmp_in, chunk, int(result.sample_rate))
-                    ffmpeg.convert_audio(tmp_in, tmp_out, sample_rate=sample_rate, channels=1)
-                    chunk, _ = wav.load_audio(tmp_out)
-                finally:
-                    tmp_in.unlink(missing_ok=True)
-                    tmp_out.unlink(missing_ok=True)
-            pieces.append(chunk)
-            explicit_gap = seg.get("pause_after_ms")
-            gap_ms = int(pause_ms if explicit_gap is None else explicit_gap)
-            if idx < len(segments) - 1 and gap_ms > 0:
-                pieces.append(np.zeros(int(sample_rate * gap_ms / 1000), dtype=np.float32))
+                    instruction=instruction,
+                    pace=req.pace,
+                    pause_ms=pause_ms,
+                    emphasis=bool(seg.get("emphasis")),
+                    seed=session_seed,
+                    cfg_value=req.cfg_value,
+                    inference_timesteps=req.inference_timesteps,
+                )
+                result = adapter.synthesize(syn_req)
+                if isinstance(result.meta, dict):
+                    engine_attempts += int(result.meta.get("attempts") or 1)
+                    if result.meta.get("truncated_warning"):
+                        truncated_warning = True
+                        warnings.append(
+                            f"Segment {idx + 1} may have ended abruptly (engine stopped before natural decay)."
+                        )
+                    if "tail_vs_speech_db" in result.meta:
+                        tail_vs_speech_db = float(result.meta["tail_vs_speech_db"])
+                else:
+                    engine_attempts += 1
+                chunk = np.asarray(result.samples, dtype=np.float32)
+                if chunk.ndim == 2:
+                    chunk = chunk.mean(axis=1)
+                if sample_rate is None:
+                    sample_rate = int(result.sample_rate)
+                elif int(result.sample_rate) != sample_rate:
+                    # Resample through FFmpeg to keep a single sample rate.
+                    tmp_in = self.storage.dir("cache") / f".resample-{new_id('r')}.wav"
+                    tmp_out = tmp_in.with_name(tmp_in.stem + "-out.wav")
+                    try:
+                        wav.save_audio(tmp_in, chunk, int(result.sample_rate))
+                        ffmpeg.convert_audio(tmp_in, tmp_out, sample_rate=sample_rate, channels=1)
+                        chunk, _ = wav.load_audio(tmp_out)
+                    finally:
+                        tmp_in.unlink(missing_ok=True)
+                        tmp_out.unlink(missing_ok=True)
+                # Anchor subsequent segments to Segment 1's voice identity when no
+                # reference audio was provided on a zero-shot cloning model (e.g. VoxCPM2).
+                if idx == 0 and seg_reference_audio is None and caps.zero_shot_cloning and len(segments) > 1 and chunk.size > 0:
+                    anchor_path = self.storage.dir("cache") / f".anchor-{new_id('a')}.wav"
+                    wav.save_audio(anchor_path, chunk, sample_rate)
+                    seg_reference_audio = str(anchor_path)
+                    speaker_anchored = True
+                pieces.append(chunk)
+                explicit_gap = seg.get("pause_after_ms")
+                gap_ms = int(pause_ms if explicit_gap is None else explicit_gap)
+                if idx < len(segments) - 1 and gap_ms > 0:
+                    pieces.append(np.zeros(int(sample_rate * gap_ms / 1000), dtype=np.float32))
+        finally:
+            if anchor_path is not None:
+                anchor_path.unlink(missing_ok=True)
 
         if sample_rate is None or not pieces:
             raise ValidationError("Synthesis produced no audio.")
@@ -470,6 +488,8 @@ class GenerationService:
             "peak_db": peak_db,
             "elapsed_seconds": round(time.perf_counter() - started, 2),
             "seed": req.seed,
+            "session_seed": session_seed,
+            "speaker_anchored": speaker_anchored,
             "sample_rate": final_sr,
             "attempts": engine_attempts,
             "truncated_warning": truncated_warning,

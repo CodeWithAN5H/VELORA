@@ -71,6 +71,7 @@ class AppState extends ChangeNotifier {
   WebSocket? _ws;
   StreamSubscription<dynamic>? _wsSub;
   bool _wsConnected = false;
+  DateTime? _lastWsDownloadEvent;
   bool _disposed = false;
   final Map<String, Map<String, dynamic>> _liveJobs = {};
 
@@ -249,6 +250,7 @@ class AppState extends ChangeNotifier {
         return;
       }
       if (event.startsWith('model.download.')) {
+        _lastWsDownloadEvent = DateTime.now();
         final modelId = data['model_id']?.toString();
         if (modelId != null && modelId.isNotEmpty) {
           models = models.map((m) {
@@ -315,11 +317,13 @@ class AppState extends ChangeNotifier {
         await refreshStatus(notify: true);
         if (!_wsConnected) {
           _connectWebSocket();
-          final hasDownload = models.any((m) => m['status'] == 'downloading');
-          if (hasDownload) {
-            models = await api.models();
-            notifyListeners();
-          }
+        }
+        // Keep polling models during active downloads if WS progress hasn't arrived recently.
+        final hasDownload = models.any((m) => m['status'] == 'downloading');
+        final wsDownloadStale = _lastWsDownloadEvent == null || DateTime.now().difference(_lastWsDownloadEvent!).inSeconds >= 3;
+        if (hasDownload && (!_wsConnected || wsDownloadStale)) {
+          models = await api.models();
+          notifyListeners();
         }
       } catch (_) {
         // A single failed poll does not flip the UI to offline; explicit actions report errors.

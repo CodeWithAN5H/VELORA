@@ -32,14 +32,14 @@ class EmotionPreset:
 
 EMOTION_PRESETS: list[EmotionPreset] = [
     EmotionPreset("neutral", "Neutral", "Balanced natural delivery", "natural, balanced delivery", 1.0, 350),
-    EmotionPreset("happy", "Happy", "Brighter lift and smile", "bright, happy and smiling tone", 1.05, 300),
-    EmotionPreset("sad", "Sad", "Lower energy, softer edge", "soft, sad and low-energy delivery", 0.9, 450),
-    EmotionPreset("angry", "Angry", "Firm attack, tense cadence", "firm, angry and tense delivery", 1.05, 250),
-    EmotionPreset("calm", "Calm", "Grounded, unhurried breath", "calm, grounded and unhurried delivery", 0.94, 420),
-    EmotionPreset("whispering", "Whispering", "Close intimate breathiness", "close, intimate whisper with soft breathiness", 0.92, 400),
-    EmotionPreset("fearful", "Fearful", "Tighter tempo, fragile pitch", "fearful, fragile and slightly shaky delivery", 1.08, 300),
-    EmotionPreset("dramatic", "Dramatic", "Weighted cinematic pauses", "dramatic, cinematic delivery with weighted pauses", 0.9, 600),
-    EmotionPreset("sarcastic", "Sarcastic", "Dry inflection, wry timing", "dry, sarcastic and wry delivery", 1.0, 380),
+    EmotionPreset("happy", "Happy", "Brighter lift and smile", "happy, bright, smiling tone", 1.05, 300),
+    EmotionPreset("sad", "Sad", "Lower energy, softer edge", "sad, soft, low-energy voice", 0.9, 450),
+    EmotionPreset("angry", "Angry", "Firm attack, tense cadence", "angry, firm, tense voice", 1.05, 250),
+    EmotionPreset("calm", "Calm", "Grounded, unhurried breath", "calm, soft, slow, unhurried voice", 0.94, 420),
+    EmotionPreset("whispering", "Whispering", "Close intimate breathiness", "whispering, hushed, soft breathy whisper", 0.92, 400),
+    EmotionPreset("fearful", "Fearful", "Tighter tempo, fragile pitch", "fearful, fragile, slightly shaky voice", 1.08, 300),
+    EmotionPreset("dramatic", "Dramatic", "Weighted cinematic pauses", "dramatic, cinematic, weighted pauses", 0.9, 600),
+    EmotionPreset("sarcastic", "Sarcastic", "Dry inflection, wry timing", "sarcastic, dry, wry tone", 1.0, 380),
 ]
 EMOTIONS_BY_ID = {preset.id: preset for preset in EMOTION_PRESETS}
 
@@ -98,8 +98,8 @@ def build_instruction(
     parts: list[str] = []
     preset = get_emotion(emotion)
     if preset.id != "neutral":
-        strength = "slightly " if intensity < 0.4 else "strongly " if intensity > 0.8 else ""
-        parts.append(f"deliver with a {strength}{preset.prompt}")
+        strength = "slightly " if intensity < 0.4 else "very " if intensity > 0.8 else ""
+        parts.append(f"{strength}{preset.prompt}")
     if style and style in STYLE_PROMPTS:
         parts.append(STYLE_PROMPTS[style])
     if custom_instruction and custom_instruction.strip():

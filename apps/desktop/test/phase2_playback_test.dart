@@ -85,4 +85,50 @@ void main() {
     // Clean up our synthetic dummy file.
     if (dummy.existsSync()) dummy.deleteSync();
   });
+
+  test('AudioService replays completed audio instead of calling resume()', () async {
+    final events = <String>[];
+    final audio = AudioService(
+      ApiClient(baseUrl: 'http://127.0.0.1:9'),
+      debugStop: () async => events.add('stop'),
+      debugPlayFile: (_) async => events.add('play'),
+      debugPause: () async => events.add('pause'),
+      debugResume: () async => events.add('resume'),
+    );
+    final tempDir = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}velora_audio_cache');
+    await tempDir.create(recursive: true);
+    final file = File('${tempDir.path}${Platform.pathSeparator}velora_asset_replay_test.wav');
+    await file.writeAsBytes(List<int>.filled(64, 0));
+
+    audio.registerCachedFileForTest('asset:replay_test', file);
+    // 1. Initial play
+    await audio.playAsset('replay_test');
+    expect(events, ['stop', 'play']);
+
+    // 2. Genuine pause -> resume calls resume(), NOT stop+play.
+    events.clear();
+    audio.setPlaybackStateForTest(isPlaying: false, completed: false);
+    await audio.playAsset('replay_test');
+    expect(events, ['resume']);
+
+    // 3. After completion -> replay via playAsset() AND via toggle() calls stop+play, NEVER resume().
+    events.clear();
+    audio.setPlaybackStateForTest(isPlaying: false, completed: true);
+    await audio.playAsset('replay_test');
+    expect(events, ['stop', 'play']);
+
+    events.clear();
+    audio.setPlaybackStateForTest(isPlaying: false, completed: true);
+    await audio.toggle();
+    expect(events, ['stop', 'play']);
+
+    // 4. Repeat replay a third time to prove unlimited replays.
+    events.clear();
+    audio.setPlaybackStateForTest(isPlaying: false, completed: true);
+    await audio.playAsset('replay_test');
+    expect(events, ['stop', 'play']);
+
+    audio.dispose();
+    if (file.existsSync()) file.deleteSync();
+  });
 }
