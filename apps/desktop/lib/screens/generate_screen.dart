@@ -237,7 +237,16 @@ class _GenerateScreenState extends State<GenerateScreen> {
       setState(() {
         _take++;
       });
-      app.toast(regenerate ? 'New take ready' : 'Speech generated', description: '${(toDouble(assetResult['duration'])).toStringAsFixed(2)} s · ${assetResult['sample_rate']} Hz · RTF ${assetResult['rtf']}', type: 'success');
+      final rawWarnings = assetResult['warnings'] ?? asMap(assetResult['meta'])['warnings'];
+      if (rawWarnings is List && rawWarnings.isNotEmpty) {
+        app.toast(
+          'Generated with warnings',
+          description: rawWarnings.map((w) => w.toString()).join(' '),
+          type: 'warning',
+        );
+      } else {
+        app.toast(regenerate ? 'New take ready' : 'Speech generated', description: '${(toDouble(assetResult['duration'])).toStringAsFixed(2)} s · ${assetResult['sample_rate']} Hz · RTF ${assetResult['rtf']}', type: 'success');
+      }
       app.notifyInfo('Speech generated', '${(toDouble(assetResult['duration'])).toStringAsFixed(1)} s · ${assetResult['sample_rate']} Hz WAV');
     } catch (e) {
       app.toastError(e);

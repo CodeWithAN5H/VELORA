@@ -268,3 +268,89 @@ def test_voxcpm_control_prompt_continuation_and_cfg_honesty(tmp_path: Path) -> N
         )
     )
     assert calls[3]["cfg_value"] == 3.0
+
+
+def test_parse_cues_strips_unsupported_directives_and_warns() -> None:
+    from velora_core.generation.service import parse_cues
+
+    warnings: list[str] = []
+    segs = parse_cues(
+        "[excited] I can't believe we finally made it!\n[pause 1s]\n[whispering] But there's something I need to tell you.\n[pause 0.5s]\n[angry] You lied to me!\n[pause 1s]\n[sad] I trusted you...",
+        warnings=warnings,
+    )
+    assert [s["text"] for s in segs] == [
+        "I can't believe we finally made it!",
+        "But there's something I need to tell you.",
+        "You lied to me!",
+        "I trusted you...",
+    ]
+    assert [s["emotion_override"] for s in segs] == [None, "whispering", "angry", "sad"]
+    assert [s["pause_after_ms"] for s in segs] == [1000, 500, 1000, 0]
+    assert any("[excited]" in w for w in warnings)
+
+    # Mid-sentence unsupported directive must not shatter the sentence into 3 segments
+    mid_warnings: list[str] = []
+    mid = parse_cues("Wait [laughs] are you serious? [pause 0.5s] Yes!", warnings=mid_warnings)
+    assert [s["text"] for s in mid] == ["Wait are you serious?", "Yes!"]
+    assert mid[0]["pause_after_ms"] == 500
+    assert any("[laughs]" in w for w in mid_warnings)
+
+    # Malformed pause cue stays inline in one segment and emits a warning
+    mal_warnings: list[str] = []
+    mal = parse_cues("Keep [pause 300] as text", default_pause_ms=0, warnings=mal_warnings)
+    assert [s["text"] for s in mal] == ["Keep [pause 300] as text"]
+    assert any("[pause 300]" in w for w in mal_warnings)
+
+
+def test_only_unsupported_cues_raises_validation_error(velora) -> None:
+    import pytest
+    from velora_core.errors import ValidationError
+
+    class _FakeVox:
+        spec = CATALOG_BY_ID["voxcpm2"]
+        supports_continuation = True
+
+    with patch.object(velora.models, "ensure_loaded", return_value=_FakeVox()):
+        with pytest.raises(ValidationError) as exc:
+            velora.generation.synthesize(SpeechRequest(text="[excited] [soft]", model_id="voxcpm2"))
+    assert "[excited]" in str(exc.value)
+    assert "[soft]" in str(exc.value)
+
+
+def test_truncated_first_segment_does_not_poison_anchor(velora) -> None:
+    sr = 24000
+    seen: list[SynthesisRequest] = []
+
+    class _FakeVox:
+        spec = CATALOG_BY_ID["voxcpm2"]
+        supports_continuation = True
+
+        def synthesize(self, req: SynthesisRequest) -> SynthesisResult:
+            seen.append(req)
+            idx = len(seen) - 1
+            if idx == 0:
+                return SynthesisResult(
+                    samples=_sine(0.5, sr),
+                    sample_rate=sr,
+                    meta={"engine": "voxcpm2", "truncated_warning": True},
+                )
+            return SynthesisResult(samples=_sine(0.6, sr), sample_rate=sr, meta={"engine": "voxcpm2"})
+
+    with patch.object(velora.models, "ensure_loaded", return_value=_FakeVox()), patch.object(ffmpeg, "ffmpeg_available", return_value=False):
+        velora.generation.synthesize(
+            SpeechRequest(
+                text="Line one. [pause 0.5s] Line two. [pause 0.5s] Line three.",
+                model_id="voxcpm2",
+                emotion="calm",
+                auto_master=False,
+                trim_silence=False,
+            )
+        )
+
+    assert len(seen) == 3
+    # Seg 0 failed abrupt-end check, so Seg 1 must NOT anchor to Seg 0
+    assert seen[1].reference_audio is None
+    assert seen[1].prompt_audio is None
+    # Seg 1 was clean, so Seg 2 cleanly continues Seg 1
+    assert seen[2].prompt_audio is not None
+    assert seen[2].prompt_text == "Line two. "

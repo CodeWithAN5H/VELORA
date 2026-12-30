@@ -15,7 +15,7 @@ import numpy as np
 from ..audio import ffmpeg, processor, spectrum, wav
 from ..config import StorageManager
 from ..errors import AudioProcessingError, CapabilityError, ConflictError, NotFoundError, ValidationError
-from ..expression import build_instruction, get_emotion, validate_controls
+from ..expression import EMOTIONS_BY_ID, build_instruction, get_emotion, validate_controls
 from ..model_adapters import SynthesisRequest
 from ..model_manager import ModelManager
 from ..storage.db import Database, new_id, utcnow
@@ -34,9 +34,31 @@ _VIDEO_TYPES = {
 }
 CUE_RE = re.compile(r"\[([^\]]+)\]")
 PAUSE_RE = re.compile(r"^(?:pause|silence)(?:\s+([0-9]*\.?[0-9]+)\s*(ms|s))?$", re.I)
+UNSUPPORTED_DIRECTIVE_RE = re.compile(r"^[a-z][a-z_-]*$", re.I)
+MALFORMED_PAUSE_RE = re.compile(r"^(?:pause|silence)\b", re.I)
 BREATH_PAUSE_MS = 250
 MAX_PAUSE_MS = 10_000
-EMOTION_CUES = {"neutral", "happy", "sad", "angry", "calm", "whispering", "fearful", "dramatic", "sarcastic"}
+EMOTION_CUES = frozenset(EMOTIONS_BY_ID)
+_SUPPORTED_CUES_HINT = (
+    f"{', '.join(sorted(EMOTION_CUES))}, [pause <n>s|ms], [breath], [emphasis]"
+)
+_MIN_ANCHOR_DURATION_S = 0.25
+_MIN_ANCHOR_RMS_DB = -50.0
+
+
+def _is_valid_anchor(text: str, samples: np.ndarray, sample_rate: int, *, truncated: bool) -> bool:
+    """Only anchor subsequent segments to clean, intelligible, non-truncated audio."""
+    if truncated or sample_rate <= 0:
+        return False
+    if not any(ch.isalnum() for ch in text):
+        return False
+    mono = np.asarray(samples, dtype=np.float32).reshape(-1)
+    if mono.size / float(sample_rate) < _MIN_ANCHOR_DURATION_S:
+        return False
+    rms = float(np.sqrt(np.mean(np.square(mono, dtype=np.float64))))
+    if rms <= 10 ** (_MIN_ANCHOR_RMS_DB / 20.0):
+        return False
+    return True
 
 
 @dataclass
@@ -63,26 +85,42 @@ class SpeechRequest:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
-def parse_cues(text: str, default_pause_ms: int = 350) -> list[dict[str, Any]]:
+def parse_cues(
+    text: str,
+    default_pause_ms: int = 350,
+    warnings: list[str] | None = None,
+) -> list[dict[str, Any]]:
     """Split text into speakable segments with pause/emotion cues.
 
     Supported cues: [pause 0.4s], [pause 400ms], [calm] (any emotion preset name),
     [breath], [emphasis] (marks the segment as emphasized).
-    Unknown bracketed text is left in the script as literal text.
+
+    Single-word alphabetic tags not in EMOTION_CUES (e.g. [excited], [soft],
+    [laughs]) are treated as unsupported direction cues rather than standalone
+    speakable segments: they are stripped from TTS text and reported via
+    ``warnings`` so engines never hallucinate non-speech audio trying to
+    pronounce them. Multi-word or numeric bracketed text (e.g. [pause 300])
+    remains inline inside the surrounding sentence rather than splitting it.
     """
     segments: list[dict[str, Any]] = []
     current_emotion: str | None = None
     pos = 0
     pending_pause_ms = 0
     emphasis = False
+    buffer: list[str] = []
 
-    def add_text(chunk: str) -> None:
+    def warn(msg: str) -> None:
+        if warnings is not None and msg not in warnings:
+            warnings.append(msg)
+
+    def flush_buffer() -> None:
         nonlocal pending_pause_ms, emphasis
-        cleaned = re.sub(r"\s+", " ", chunk).strip()
-        if cleaned:
+        combined = re.sub(r"\s+", " ", "".join(buffer)).strip()
+        buffer.clear()
+        if combined:
             segments.append(
                 {
-                    "text": cleaned,
+                    "text": combined,
                     # None means: use the requested default pause between segments.
                     "pause_after_ms": pending_pause_ms if pending_pause_ms > 0 else None,
                     "emotion_override": current_emotion,
@@ -102,11 +140,12 @@ def parse_cues(text: str, default_pause_ms: int = 350) -> list[dict[str, Any]]:
             pending_pause_ms = max(0, min(MAX_PAUSE_MS, pending_pause_ms + ms))
 
     for match in CUE_RE.finditer(text):
-        add_text(text[pos : match.start()])
+        buffer.append(text[pos : match.start()])
         pos = match.end()
         cue = match.group(1).strip()
         pause_match = PAUSE_RE.match(cue)
         if pause_match:
+            flush_buffer()
             value = float(pause_match.group(1)) if pause_match.group(1) else 0.4
             unit = (pause_match.group(2) or "s").lower()
             ms = int(value * 1000) if unit == "s" else int(value)
@@ -114,17 +153,31 @@ def parse_cues(text: str, default_pause_ms: int = 350) -> list[dict[str, Any]]:
             continue
         low = cue.lower()
         if low in EMOTION_CUES:
+            flush_buffer()
             current_emotion = low
             continue
         if low == "breath":
+            flush_buffer()
             add_pause(BREATH_PAUSE_MS)
             continue
         if low == "emphasis":
+            flush_buffer()
             emphasis = True
             continue
-        # Not a cue: keep the literal bracket text in the script.
-        add_text(match.group(0))
-    add_text(text[pos:])
+        if UNSUPPORTED_DIRECTIVE_RE.match(cue):
+            # Avoid creating a standalone "[excited]" / "[soft]" segment that causes
+            # TTS models to hallucinate screaming, laughing, or buzzing distortion.
+            buffer.append(" ")
+            warn(f"Unsupported inline cue [{cue}] ignored. Supported cues: {_SUPPORTED_CUES_HINT}.")
+            continue
+        if MALFORMED_PAUSE_RE.match(cue):
+            warn(
+                f"Malformed pause cue [{cue}] was left as literal text (expected a unit such as [pause 300ms] or [pause 0.3s])."
+            )
+        # Keep non-directive bracket text inline inside the current sentence.
+        buffer.append(match.group(0))
+    buffer.append(text[pos:])
+    flush_buffer()
     # The last segment never gets a trailing gap.
     if segments:
         segments[-1]["pause_after_ms"] = 0
@@ -341,16 +394,17 @@ class GenerationService:
                     details={"builtin_voices": caps.builtin_voices},
                 )
 
-        segments = parse_cues(text, default_pause_ms=pause_ms)
+        warnings: list[str] = []
+        segments = parse_cues(text, default_pause_ms=pause_ms, warnings=warnings)
         if not segments:
-            raise ValidationError("No speakable text found after removing cues.")
+            detail = f" {' '.join(warnings)}" if warnings else ""
+            raise ValidationError(f"No speakable text found after removing cues.{detail}")
 
         pieces: list[np.ndarray] = []
         sample_rate: int | None = None
         engine_attempts = 0
         truncated_warning = False
         tail_vs_speech_db: float | None = None
-        warnings: list[str] = []
         # Keep one deterministic session seed across every segment of a single generation
         # so multi-segment speech never randomly shifts voice identity or style.
         session_seed = int(req.seed) if req.seed is not None else random.randrange(2**31 - 1)
@@ -385,10 +439,10 @@ class GenerationService:
                 seg_reference_audio = reference_audio
                 seg_prompt_audio: str | None = None
                 seg_prompt_text: str | None = None
-                if idx > 0 and anchor_path is not None:
+                if anchor_path is not None:
                     same_emotion = seg_emotion == anchor_emotion
                     if supports_continuation and same_emotion and anchor_text:
-                        # Continue Segment 1's exact acoustic delivery (whisper, calm,
+                        # Continue the anchor segment's exact acoustic delivery (whisper, calm,
                         # breathiness, pacing). Keep reference_audio if the user provided
                         # one (combined ref_continuation mode) to lock speaker identity.
                         seg_prompt_audio = str(anchor_path)
@@ -416,9 +470,11 @@ class GenerationService:
                     inference_timesteps=req.inference_timesteps,
                 )
                 result = adapter.synthesize(syn_req)
+                seg_truncated = False
                 if isinstance(result.meta, dict):
                     engine_attempts += int(result.meta.get("attempts") or 1)
                     if result.meta.get("truncated_warning"):
+                        seg_truncated = True
                         truncated_warning = True
                         warnings.append(
                             f"Segment {idx + 1} may have ended abruptly (engine stopped before natural decay)."
@@ -443,10 +499,13 @@ class GenerationService:
                     finally:
                         tmp_in.unlink(missing_ok=True)
                         tmp_out.unlink(missing_ok=True)
-                # Save Segment 1 as an acoustic anchor for multi-segment synthesis on
-                # zero-shot cloning / continuation-capable models (e.g. VoxCPM2).
-                if idx == 0 and len(segments) > 1 and chunk.size > 0 and (
-                    supports_continuation or (reference_audio is None and caps.zero_shot_cloning)
+                # Save the first clean, non-truncated spoken segment as the acoustic anchor
+                # so a failed/abrupt/degenerate segment never poisons subsequent segments.
+                if (
+                    anchor_path is None
+                    and idx < len(segments) - 1
+                    and (supports_continuation or (reference_audio is None and caps.zero_shot_cloning))
+                    and _is_valid_anchor(seg["text"], chunk, sample_rate, truncated=seg_truncated)
                 ):
                     anchor_path = self.storage.dir("cache") / f".anchor-{new_id('a')}.wav"
                     wav.save_audio(anchor_path, chunk, sample_rate)
