@@ -35,9 +35,9 @@ apps/desktop/windows/runner/Release/
 apps/desktop/linux/flutter/generated_*
 
 # --- VELORA user data / generated content ---
-data/
-storage/
-models/
+/data/
+/storage/
+/models/
 *.onnx
 *.onnx.json
 *.safetensors
@@ -68,7 +68,7 @@ models/
 *.sqlite
 *.sqlite3
 *.log
-backups/
+/backups/
 *.zip
 !design/**/*
 .local/

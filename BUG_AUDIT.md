@@ -610,8 +610,17 @@ Do not begin fixes until this audit is reviewed and approved. Recommended execut
   - Live listening check for VoxCPM2 retry/warning (`VEL-004`), soft consonant tails (`VEL-012`), pause/resume (`VEL-010`), Voice Lab recording dialog (`VEL-006`), and WebSocket live progress (`VEL-025`).
   - `test_sdk_against_live_server` (requires `ffmpeg` on `PATH` or `VELORA_FFMPEG_BIN`).
 
-### Additional Repository Finding Discovered During Phase 3 Commit
-- **`.gitignore:38` (`storage/`) is unanchored**, so Git ignores `core/velora_core/storage/` (`db.py`, `paths.py`, `backup.py`)! Changes to `core/velora_core/storage/backup.py` exist on disk and are included in the local build, but were NOT staged into commit `2b01947`. Consider anchoring `/storage/` in `.gitignore` after verifying you want `core/velora_core/storage/` tracked.
+### Final Packaging & Repository Verification Record (2026-12-30)
+- **Git tracking fixed:** Changed `.gitignore:37-71` unanchored rules `data/`, `storage/`, `models/`, `backups/` to anchored `/data/`, `/storage/`, `/models/`, `/backups/` so `core/velora_core/storage/` (`__init__.py`, `backup.py`, `db.py`, `paths.py`) is properly tracked in Git without tracking runtime user folders.
+- **Portability verdict (honest):** `dist/VELORA-windows-x64/` is **NOT a standalone frozen backend package**. It contains the Flutter Windows desktop client, Visual C++ 2022 CRT DLLs, hardened launcher scripts (`Launch-VELORA.cmd`, `Start-VELORA.ps1`), `README-WINDOWS.txt`, and license notices (`LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md`, `MODEL_LICENSES.md`). It does **not** bundle Python, PyTorch, VoxCPM2, Piper, FFmpeg, or model weights (`PyInstaller` is not installed in `.venv`). It requires either launching inside this repo (explicitly announced dev `.venv` fallback), installing `velora-api` on `PATH` (`pip install -e .`), or supplying `-BackendExe` / a future `backend\velora-api.exe` sidecar.
+- **Spaces-in-path & lifecycle verification (`Start-VELORA.ps1` copied outside repo to `%TEMP%\VELORA Space Test ...\App Dir`):**
+  - `test1_missing_backend_exit=1`, `test1_has_actionable_msg=True`
+  - `test2_ffmpeg_warn=True`, `test2_health_ok=True`, `test2_models_override_set=True`
+  - `test3_waveform_persisted_after_restart=True`, `test3_models_persisted_after_restart=True`
+  - `test4_cleanup_before=0_after=0` (clean backend shutdown, zero orphaned processes)
+- **Final Python test suite (54 tests):** **41 passed, 13 failed** — all 13 failures are strictly missing `ffmpeg.exe` on this machine (`test_dialogue_workshop_units.py::test_dialogue_project_crud_and_scene_lines`, `test_dubbing.py` [5], `test_voices_workshop.py` [3], `test_integrations.py::test_sdk_against_live_server`, `test_piper_generation.py` [3]). Non-FFmpeg Piper ONNX tests (`load/unload`, `pause_ms`, `CLI generate`) all passed.
+- **Final Flutter suite:** `flutter analyze --no-fatal-infos` → **0 errors, 0 warnings** (42 info-level lints); `flutter test` → **4 / 4 passed**.
+- **Pending Windows-host checks (kept unverified):** All FFmpeg-dependent tests (13 pytest tests above), `VEL-027` (single-pass `loudnorm`), `VEL-028` (VoxCPM2 `max_len`), `VEL-029` (`audioplayers_windows` DevTools profile), live `tpad` MP4 muxing, live RTX 3060 VoxCPM2 retry/warning run, live pause/resume & recording dialog soak test, and live WebSocket job progress.
 
 ---
 
