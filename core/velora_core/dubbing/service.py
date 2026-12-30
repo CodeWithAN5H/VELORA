@@ -471,11 +471,10 @@ class DubbingService:
                     f"Voice profile '{voice['name']}' was not applied: {adapter.spec.name} does not "
                     "support zero-shot voice cloning. The model's default voice was used."
                 )
-        elif caps.zero_shot_cloning:
-            raise ValidationError(
-                f"Segment speaker '{seg.get('speaker')}' has no voice assigned.",
-                hint="Assign a voice profile to the speaker before generating.",
-            )
+        else:
+            # No voice profile: speak with the model's default voice. The timing
+            # record says so, so a default voice is never mistaken for a clone.
+            voice_note = "No voice profile is assigned. The model's default voice was used."
         req = SpeechRequest(
             text=text,
             model_id=adapter.spec.id,

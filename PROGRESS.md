@@ -130,9 +130,8 @@ workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
   audio playback were not clicked.
 - Not exercised in the UI: form actions on Dialogue Studio, Audio Workshop,
   Voice Lab import, model download/load buttons, backup/restore, API key
-  actions, audio playback, update check. Those paths are covered by the API
-  tests but were not clicked on the live window.
-
+  actions, audio playback, update check. Dubbing export is recorded below
+  (2026-12-30).
 ## Phase 5 — Dialogue Studio: working
 
 - Done: projects, scenes, characters with voice assignment, lines, line
@@ -180,6 +179,25 @@ workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
 - Not verified: pyannote diarization (not installed), Argos and local LLM
   translation (not tested; translation was manual).
 - Not implemented: stem separation (Demucs), lip sync.
+- Fixed on 2026-12-30 (the retry-on-abrupt-end fix was reverted; the sample
+  voice reference was the cause of the poor dub, not the app):
+  - segments with no voice profile failed on VoxCPM2 with a validation error;
+    they now use the model's default voice (`voice_applied: false`, default-
+    voice `voice_note`); the desktop voice list has `Model default voice` and
+    `assign-voice` accepts `voice_id: null`;
+  - mix and export now accept `original_gain_db: null` (dub only). Dubbing
+    Studio has a `Keep original audio` switch, off by default, and the export
+    sends `null` when it is off. The earlier export kept the original audio at
+    −12 dB under the dub, which left the original voice audible under the new
+    one.
+- Verified from the desktop release build on 2026-12-30: Dubbing Studio job
+  with VoxCPM2 and `Model default voice` (no voice reference), Generate All
+  Segments → 3 of 3 `Dubbed`, generated drift +0.08 / +0.011 / +0.12 s
+  (`on_sync: true`), then Export MP4 with `Keep original audio` off → Save As
+  wrote `sample_dub_en.mp4`. Check of the file (not by ear): 8.16 s, h264 +
+  AAC 48 kHz mono, 353,009 bytes; exported audio RMS −20.8 dBFS; correlation
+  with the source audio 0.030 (original voice not in the mix); faster-whisper
+  returns all three lines. Audio quality was not judged by ear.
 
 ## Phase 8 — Voice training: dataset tools only
 
@@ -215,6 +233,7 @@ workspace drive (ignored by git): `.local/hf` (Hugging Face cache),
 | Dubbing e2e: mix / subtitles / export | 3.33 s / 246 chars / 7.31 s → 371,111 bytes, 8.08 s MP4 (h264 + AAC 48 kHz mono + mov_text) | 2026-12-29 |
 | Dubbing e2e with VoxCPM2: load / transcribe / generate | 134.8 s / 28.9 s / 66.9 s (3 segments; drift −0.228 / −0.367 / −0.044 s; `voice_applied: true`) | 2026-12-29 |
 | Dubbing e2e with VoxCPM2: mix / export | 0.75 s / 1.25 s → 380,586 bytes, 8.08 s MP4 (h264 + AAC 48 kHz mono + mov_text); total 250.8 s | 2026-12-29 |
+| Dubbing Studio UI, VoxCPM2 default voice: Generate All → Export MP4 (dub only) | 3 of 3 `Dubbed`; drift +0.08 / +0.011 / +0.12 s; 353,009 bytes, 8.16 s MP4 (h264 + AAC 48 kHz mono); export vs source correlation 0.030; transcript returns all three lines | 2026-12-30 |
 | `pytest -q` | 32 passed in 118.40 s; after the later desktop/API fixes 32 passed in 32.68 s | 2026-12-29 |
 | `scripts/smoke_test.py --no-download` | Piper load 2.87 s; 2.935 s audio; 48 kHz WAV; RTF 0.31; −17.3 LUFS | 2026-12-29 (local time) |
 | `flutter analyze` | 0 errors, 0 warnings, 42 info-level lints (exit code 1 because of the info lints) | 2026-12-28 |

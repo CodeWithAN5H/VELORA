@@ -357,3 +357,11 @@ def test_dubbing_generate_with_piper_uses_default_voice(piper_client) -> None:
     mix = client.post(f"/v1/dubbing/jobs/{did}/mix", params={"original_gain_db": -12})
     assert mix.status_code == 200, mix.text
     assert mix.json()["status"] == "mixed"
+
+    # Export without the original audio: the soundtrack is the dubbed voice only.
+    dub_only = client.post(
+        f"/v1/dubbing/jobs/{did}/export",
+        json={"original_gain_db": None, "include_subtitles": False, "audio_format": "wav", "filename": "dub_only"},
+    )
+    assert dub_only.status_code == 201, dub_only.text
+    assert dub_only.json()["meta"]["has_video"] is False

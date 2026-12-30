@@ -8,6 +8,12 @@ All notable changes to VELORA are listed here. The format follows
 
 ### Added
 
+- Dubbing Studio: `Keep original audio` switch on the segment inspector (off by
+  default) and `Model default voice` in the speaker voice list. With the switch
+  off, the export sends `original_gain_db: null` and the MP4 audio is the dubbed
+  dialogue only; on it, the original audio is mixed under the dub at the chosen
+  level. The export dialog says which mode is active and the timeline shows
+  `original audio · muted` when it is off.
 - Windows release build: Visual Studio Build Tools 2022 (17.14.47) installed at
   `D:\VS2022BuildTools`; `flutter build windows --release` succeeds (635.5 s)
   and the `velora_desktop.exe` release build starts with a responsive window.
@@ -30,6 +36,15 @@ All notable changes to VELORA are listed here. The format follows
 
 ### Fixed
 
+- Dubbing generation with VoxCPM2 (and other zero-shot cloning models) failed
+  with a validation error when a segment had no voice profile. A segment with no
+  `voice_id` now uses the model's default voice and records `voice_applied:
+  false` and the default-voice `voice_note` (`assign-voice` accepts `voice_id:
+  null` to clear a profile).
+- Dubbing export mixed the original audio at −12 dB by default, so the original
+  voice stayed audible under the dubbed voice and sounded like two voices. The
+  mix and export now accept `original_gain_db: null` (no original audio), and
+  the desktop export uses it unless `Keep original audio` is on.
 - Dubbing extraction and preview resolved `projects/<id>/...` instead of
   `projects/dubbing/<id>/...`, so extract, preview, mix and export failed.
 - faster-whisper transcription passed the file path to newer PyAV, which raised

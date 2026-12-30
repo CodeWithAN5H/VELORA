@@ -45,6 +45,7 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
   String _busyMessage = '';
   double _progress = 0;
   double _bgGainDb = -12;
+  bool _keepOriginal = false;
   bool _autoFit = false;
   bool _includeSubtitles = true;
 
@@ -335,7 +336,7 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
             const SizedBox(height: 10),
             VeloraSwitchRow(title: 'Embed subtitles (mov_text)', description: 'Uses edited subtitles or generates SRT from segments', value: subtitles, onChanged: (v) => setDialogState(() => subtitles = v)),
             const SizedBox(height: 6),
-            Text('Original background audio is mixed at ${_bgGainDb.toStringAsFixed(0)} dB under the dubbed dialogue. Video copy keeps the original picture untouched.', style: veloraText(size: 11.5, color: VeloraColors.textMuted, height: 1.45)),
+            Text(_keepOriginal ? 'Original audio is mixed at ${_bgGainDb.toStringAsFixed(0)} dB under the dubbed dialogue. Video copy keeps the original picture untouched.' : 'Original audio is muted. The export keeps the dubbed dialogue and copies the original picture untouched.', style: veloraText(size: 11.5, color: VeloraColors.textMuted, height: 1.45)),
           ],
         ),
       ),
@@ -347,7 +348,7 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
     if (ok != true) return;
     setState(() => _busy = true);
     try {
-      final asset = await app.api.exportDubbing(id, originalGainDb: _bgGainDb, includeSubtitles: subtitles);
+      final asset = await app.api.exportDubbing(id, originalGainDb: _keepOriginal ? _bgGainDb : null, includeSubtitles: subtitles);
       final filename = asMap(asset['meta'])['filename']?.toString() ?? 'dubbed.mp4';
       final location = await getSaveLocation(suggestedName: filename);
       if (location == null) {
@@ -630,12 +631,13 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
       return 'Step 1: transcribe the extracted audio with faster-whisper. Each segment becomes editable with timestamps.';
     }
     final translated = _segments.any((s) => (s['translated_text'] ?? '').toString().trim().isNotEmpty);
-    final voiced = _segments.any((s) => s['voice_id'] != null);
+    // A segment with no voice profile is generated with the model's default voice.
+    final voiced = _segments.any((s) => s['voice_id'] != null || s['audio_asset_id'] != null);
     final generated = _segments.any((s) => s['audio_asset_id'] != null);
-    if (!voiced) return 'Step 2: correct speakers and assign a voice profile to each speaker, then translate and generate.';
+    if (!voiced) return 'Step 2: correct speakers and assign a voice profile to each speaker, or use the model default voice; then translate and generate.';
     if (!translated) return 'Step 3: translate or edit adapted dialogue lines, then generate all segments.';
     if (!generated) return 'Step 4: generate dubbed clips for each segment. Use Auto-Fit Sync only when you accept mild time-stretch.';
-    return 'Step 5: review timing and sync, adjust the background level, then export the dubbed video with subtitles.';
+    return 'Step 5: review timing and sync, choose whether to keep the original audio, then export the dubbed video with subtitles.';
   }
 
   Widget _buildInspector(AppState app, Map<String, dynamic>? seg, String targetLang) {
@@ -699,15 +701,15 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
                 child: VeloraSelect<String>(
                   value: seg['voice_id']?.toString() ?? '',
                   items: [
-                    (value: '', label: 'Assign voice…'),
+                    (value: '', label: 'Model default voice'),
                     ...voices.map((v) => (value: v['id'].toString(), label: v['name'].toString())),
                   ],
                   onChanged: (v) async {
-                    if (v.isEmpty) return;
+                    final speaker = (seg['speaker'] ?? 'Speaker 1').toString();
                     try {
-                      await app.api.assignDubbingVoice(_jobId!, (seg['speaker'] ?? 'Speaker 1').toString(), v);
+                      await app.api.assignDubbingVoice(_jobId!, speaker, v.isEmpty ? null : v);
                       await _loadJob(app, selectSegmentId: seg['id']?.toString());
-                      app.toast('Voice assigned to ${seg['speaker']}', type: 'success');
+                      app.toast(v.isEmpty ? 'Default voice set for $speaker' : 'Voice assigned to $speaker', type: 'success');
                     } catch (e) {
                       app.toastError(e);
                     }
@@ -781,15 +783,22 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
           const SizedBox(height: 10),
           const VeloraDivider(),
           const SizedBox(height: 10),
+          VeloraSwitchRow(
+            title: 'Keep original audio',
+            description: 'Off exports the dubbed voice only. On mixes the original audio under the dub.',
+            value: _keepOriginal,
+            onChanged: (v) => setState(() => _keepOriginal = v),
+          ),
           VeloraSlider(
-            label: 'Background Music Stem',
+            label: 'Original Audio Under Dub',
             value: _bgGainDb,
             min: -36,
             max: 0,
+            enabled: _keepOriginal,
             valueLabel: '${_bgGainDb.toStringAsFixed(0)} dB',
             onChanged: (v) => setState(() => _bgGainDb = v),
           ),
-          Text('Original audio is kept under the dubbed dialogue at this gain. Demucs separation is optional and not applied automatically.', style: veloraText(size: 11, color: VeloraColors.textMuted, height: 1.45)),
+          Text('The original audio includes the original voice. Stem separation is not available in this build, so keep this off to export the dubbed voice only.', style: veloraText(size: 11, color: VeloraColors.textMuted, height: 1.45)),
           const SizedBox(height: 10),
           VeloraButton(label: 'Generate All Segments', expand: true, variant: VeloraButtonVariant.primary, iconSvg: 'nav-generate', onPressed: _busy || app.activeModelId.isEmpty ? null : _generateAll),
           const SizedBox(height: 6),
@@ -881,7 +890,7 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
                                   // video lane
                                   _clip(left: 0, width: trackWidth, top: 0, height: 38, color: const Color(0xFF2A2F42), text: '${_job?['title'] ?? ''} · original picture (copy)', textColor: VeloraColors.textSecondary),
                                   // original audio lane
-                                  _clip(left: 0, width: trackWidth, top: 42, height: 38, color: const Color(0xFF3A2F22), text: 'original audio · ducked ${_bgGainDb.toStringAsFixed(0)} dB', textColor: const Color(0xFFF8CA78)),
+                                  _clip(left: 0, width: trackWidth, top: 42, height: 38, color: const Color(0xFF3A2F22), text: _keepOriginal ? 'original audio · ducked ${_bgGainDb.toStringAsFixed(0)} dB' : 'original audio · muted', textColor: const Color(0xFFF8CA78)),
                                   // dialogue clips
                                   ..._segments.map((s) {
                                     final startFrac = (toDouble(s['start']) / safeDuration).clamp(0.0, 1.0);

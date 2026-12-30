@@ -54,6 +54,10 @@ def test_dubbing_import_segments_subtitles_and_delete(client) -> None:
     bad_assign = client.post(f"/v1/dubbing/jobs/{did}/assign-voice", json={"speaker": "Speaker 1", "voice_id": "voice_missing"})
     assert bad_assign.status_code == 404
 
+    # A speaker can be set to the model's default voice (no profile).
+    clear = client.post(f"/v1/dubbing/jobs/{did}/assign-voice", json={"speaker": "Speaker 1", "voice_id": None})
+    assert clear.status_code == 200, clear.text
+
     assert client.delete(f"/v1/dubbing/segments/{seg2_id}").json()["deleted"] == seg2_id
     assert len(client.get(f"/v1/dubbing/jobs/{did}").json()["segments"]) == 1
 

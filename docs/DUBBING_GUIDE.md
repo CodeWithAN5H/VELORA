@@ -88,10 +88,14 @@ POST /v1/dubbing/jobs/{id}/assign-voice
 ```
 
 Each segment can also have its own `voice_id`, `character_name`, `emotion` and
-`instruction`. Use a voice profile from Voice Lab. Piper and other non-cloning
-models ignore the voice profile and speak with the model's default voice; the
-segment timing record then has `voice_applied: false` and a `voice_note` that
-says so. Use VoxCPM2 (or another cloning model) for a custom dub voice.
+`instruction`. Use a voice profile from Voice Lab for a custom dub voice with
+VoxCPM2 (or another cloning model). Without a voice profile, a segment is
+spoken with the model's default voice on every model (VoxCPM2, Piper and
+others); the timing record then has `voice_applied: false` and the note `No
+voice profile is assigned. The model's default voice was used.` A non-cloning
+model such as Piper also ignores an assigned profile. In the desktop app,
+choose `Model default voice` in the speaker voice list (or send
+`{"speaker": "Speaker 1", "voice_id": null}`) to clear the profile.
 
 ### 7. Generate speech
 
@@ -101,10 +105,9 @@ says so. Use VoxCPM2 (or another cloning model) for a custom dub voice.
   `{"model_id": "...", "auto_fit": false}`.
 
 Each generated segment is stored with its audio asset, duration and timing
-drift. On a model that supports zero-shot cloning, a segment with no `voice_id`
-fails with a clear `validation_error`. On a non-cloning model such as Piper, the
-segment is generated with the model's default voice and the timing record shows
-`voice_applied: false` with a `voice_note`.
+drift. A segment with no `voice_id` is generated with the model's default
+voice on every model. The timing record shows `voice_applied: false` with a
+`voice_note`.
 
 ### 8. Timing
 
@@ -124,17 +127,22 @@ VELORA never blindly squeezes every line into its original slot.
 
 API: `POST /v1/dubbing/jobs/{id}/mix?original_gain_db=-12&dialogue_gain_db=0`.
 
-Places generated dialogue at each segment's start time on a 48 kHz timeline and
-mixes the original audio lowered by `original_gain_db` (default −12 dB). The
-original background music and ambience stay; only the level is lowered. There
-is no stem separation in this build.
+Places generated dialogue at each segment's start time on a 48 kHz timeline.
+With a number for `original_gain_db`, the original audio is mixed in lowered by
+that amount (default −12 dB). The original background music and ambience stay;
+only the level is lowered. There is no stem separation in this build, so the
+original audio also contains the original voice. Pass `original_gain_db=null`
+to keep the dubbed dialogue only and leave the original audio out. In the
+desktop app, `Keep original audio` is off by default and sends `null`.
 
 ### 10. Subtitles and export
 
 - Subtitles: `GET /v1/dubbing/jobs/{id}/subtitles?fmt=srt|vtt&use_translation=true`.
 - Edit and save: `PUT /v1/dubbing/jobs/{id}/subtitles` with `{"content": "...", "fmt": "srt"}`.
 - Export: `POST /v1/dubbing/jobs/{id}/export` with
-  `{"original_gain_db": -12, "include_subtitles": true, "audio_format": "wav", "filename": "..."}`.
+  `{"original_gain_db": null, "include_subtitles": true, "audio_format": "wav", "filename": "..."}`.
+  `original_gain_db` defaults to −12 when the key is omitted; send `null` (or
+  turn `Keep original audio` off in the desktop app) to export the dub only.
 
 Export builds the mix, writes subtitles and muxes the result:
 
@@ -159,7 +167,10 @@ Export builds the mix, writes subtitles and muxes the result:
 1. Play the exported file in a normal player.
 2. Check that each line starts near its original time.
 3. Listen for lines that sound rushed. Shorten the text or raise `auto_fit` headroom.
-4. Check the original audio level. Adjust `original_gain_db` and export again.
+4. To check for a doubled voice (old voice under the new one), keep the export
+   at `original_gain_db: null` (desktop: `Keep original audio` off). With a
+   number for `original_gain_db`, the original voice is in the mix on purpose.
+   Adjust `original_gain_db` and export again when you want the original bed.
 
 ## What was verified on the dev machine
 
@@ -196,13 +207,35 @@ same 8.17 s voice profile:
   205 Hz in the reference. This suggests a similar voice, but it is not a
   listening test.
 
+And again on 2026-12-30 from the desktop release build, with VoxCPM2 and the
+`Model default voice` choice (no voice profile; the earlier `Dubbing Test
+Voice` reference was a copy of the source voice and was not used):
+
+- Generate All Segments: 3 of 3 segments, `voice_applied: false` with the
+  default-voice note, drift +0.08 s, +0.011 s, +0.12 s (`on_sync: true` for
+  all three); no retries.
+- Export MP4 from the UI with `Keep original audio` off: request sent
+  `original_gain_db: null`; `POST /export` returned 201 and the Save As dialog
+  wrote `sample_dub_en.mp4` (353,009 bytes).
+- The exported MP4 has h264 video and AAC 48 kHz mono audio, 8.16 s. The
+exported audio has peak 0.945 and RMS −20.8 dBFS. Its correlation with the
+original source audio is 0.030 (1.0 would mean the original voice is still in
+the mix).
+- faster-whisper on the exported audio returns all three lines: "Hello and
+welcome to Velora this is a short test clip for the dubbing studio the quick
+brown fox jumps over the lazy dog" (0.00–6.84 s) and "Thank you for watching"
+(6.84–7.92 s).
+- Audio quality and voice character were not judged by ear.
+
 ## Limits in this build
 
 - Diarization (pyannote.audio), Argos translation and local LLM translation were
   not tested on the dev machine because those tools are not installed. The
   adapters and error paths are covered by tests with missing tools.
 - Dubbing with VoxCPM2 was verified for timing, drift and export; the cloned
-  voice similarity and audio quality were not judged by ear.
+  voice similarity and audio quality were not judged by ear. An exported MP4
+  with `original_gain_db: null` contains only the dubbed voice; the original
+  voice is absent (correlation with the source audio 0.030).
 - No stem separation (Demucs).
 - No lip sync.
 - The desktop Dubbing Studio uses the same API. The scripted end-to-end test
