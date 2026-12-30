@@ -219,6 +219,12 @@ class GenerationService:
                 row["meta"] = json.loads(row["meta"])
             except ValueError:
                 row["meta"] = {}
+        # Expose normalized lowercase file extension so UI clients show real formats (WAV/MP3/FLAC/OGG).
+        if not row.get("format"):
+            path_str = str(row.get("path") or row.get("filename") or "")
+            ext = Path(path_str).suffix.lower().lstrip(".")
+            if ext:
+                row["format"] = ext
         return row
 
     def _register_asset(self, path: Path, *, source: str, job_id: str | None = None, meta: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -349,6 +355,14 @@ class GenerationService:
                 ctx.check_cancel()
             progress(10 + (80.0 * idx / max(1, len(segments))), f"Synthesizing segment {idx + 1} of {len(segments)}")
             seg_emotion = seg.get("emotion_override") or preset.id
+            if seg.get("emotion_override") and not (caps.emotion_control or caps.style_instructions):
+                msg = f"Inline cue [{seg['emotion_override']}] ignored: {adapter.spec.name} does not support emotion cues."
+                if msg not in warnings:
+                    warnings.append(msg)
+            if seg.get("emphasis") and not caps.emphasis:
+                msg = f"Inline cue [emphasis] ignored: {adapter.spec.name} does not support emphasis cues."
+                if msg not in warnings:
+                    warnings.append(msg)
             instruction = None
             if caps.style_instructions:
                 instruction = build_instruction(

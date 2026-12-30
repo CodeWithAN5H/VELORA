@@ -25,8 +25,23 @@ from ..storage.db import Database, utcnow
 log = logging.getLogger("velora.models")
 
 
-def gpu_info() -> dict[str, Any]:
-    """Query NVIDIA GPUs through nvidia-smi. Returns {'available': False} when absent."""
+_GPU_CACHE_TTL_S = 4.0
+_gpu_cache_ts: float = 0.0
+_gpu_cache_value: dict[str, Any] | None = None
+
+
+def clear_gpu_cache() -> None:
+    global _gpu_cache_ts, _gpu_cache_value
+    _gpu_cache_ts = 0.0
+    _gpu_cache_value = None
+
+
+def gpu_info(force: bool = False) -> dict[str, Any]:
+    """Query NVIDIA GPUs through nvidia-smi with a short TTL cache."""
+    global _gpu_cache_ts, _gpu_cache_value
+    now = time.monotonic()
+    if not force and _gpu_cache_value is not None and (now - _gpu_cache_ts) < _GPU_CACHE_TTL_S:
+        return dict(_gpu_cache_value)
     try:
         proc = subprocess.run(
             [
@@ -39,24 +54,28 @@ def gpu_info() -> dict[str, Any]:
             timeout=8,
         )
         if proc.returncode != 0 or not proc.stdout.strip():
-            return {"available": False}
-        line = proc.stdout.strip().splitlines()[0]
-        parts = [p.strip() for p in line.split(",")]
-        total = float(parts[1])
-        used = float(parts[2])
-        return {
-            "available": True,
-            "name": parts[0],
-            "vram_total_mb": total,
-            "vram_used_mb": used,
-            "vram_free_mb": float(parts[3]),
-            "temperature_c": float(parts[4]),
-            "utilization_pct": float(parts[5]),
-            "vram_total_gb": round(total / 1024, 2),
-            "vram_used_gb": round(used / 1024, 2),
-        }
+            result: dict[str, Any] = {"available": False}
+        else:
+            line = proc.stdout.strip().splitlines()[0]
+            parts = [p.strip() for p in line.split(",")]
+            total = float(parts[1])
+            used = float(parts[2])
+            result = {
+                "available": True,
+                "name": parts[0],
+                "vram_total_mb": total,
+                "vram_used_mb": used,
+                "vram_free_mb": float(parts[3]),
+                "temperature_c": float(parts[4]),
+                "utilization_pct": float(parts[5]),
+                "vram_total_gb": round(total / 1024, 2),
+                "vram_used_gb": round(used / 1024, 2),
+            }
     except Exception:  # noqa: BLE001
-        return {"available": False}
+        result = {"available": False}
+    _gpu_cache_value = result
+    _gpu_cache_ts = now
+    return dict(result)
 
 
 def cuda_info() -> dict[str, Any]:
@@ -90,6 +109,17 @@ class ModelManager:
         self._progress: dict[str, dict[str, Any]] = {}
         self._cancel_flags: dict[str, threading.Event] = {}
         self._listeners: list[Callable[[str, dict[str, Any]], None]] = []
+        self._env_cache: dict[str, tuple[bool, str]] = {}
+        self._size_cache: dict[str, tuple[float, bool, int]] = {}
+
+    def loaded_id(self) -> str | None:
+        return self._loaded_id
+
+    def _invalidate_scan_cache(self, model_id: str | None = None) -> None:
+        if model_id:
+            self._size_cache.pop(model_id, None)
+        else:
+            self._size_cache.clear()
 
     # --- events ------------------------------------------------------------
     def add_listener(self, fn: Callable[[str, dict[str, Any]], None]) -> None:
@@ -158,11 +188,23 @@ class ModelManager:
     # --- public API --------------------------------------------------------
     def list_models(self) -> list[dict[str, Any]]:
         result = []
+        now = time.monotonic()
         for spec in MODEL_CATALOG:
             row = self._ensure_row(spec.id)
-            installed = self.is_installed(spec.id)
-            adapter_probe = create_adapter(spec, self.model_dir(spec.id))
-            env_ready, env_reason = adapter_probe.check_environment()
+            cached_scan = self._size_cache.get(spec.id)
+            if cached_scan and (now - cached_scan[0]) < 15.0:
+                installed, installed_size = cached_scan[1], cached_scan[2]
+            else:
+                installed = self.is_installed(spec.id)
+                installed_size = self._dir_size(self.model_dir(spec.id)) if installed else 0
+                self._size_cache[spec.id] = (now, installed, installed_size)
+            cached_env = self._env_cache.get(spec.id)
+            if cached_env is not None:
+                env_ready, env_reason = cached_env
+            else:
+                adapter_probe = create_adapter(spec, self.model_dir(spec.id))
+                env_ready, env_reason = adapter_probe.check_environment()
+                self._env_cache[spec.id] = (env_ready, env_reason)
             if self._loaded_id == spec.id:
                 status = ModelStatus.LOADED
             elif self._progress.get(spec.id, {}).get("state") == "downloading":
@@ -181,7 +223,7 @@ class ModelManager:
                     "status": status.value if isinstance(status, ModelStatus) else status,
                     "installed": installed,
                     "path": str(self.model_dir(spec.id)),
-                    "installed_size_bytes": self._dir_size(self.model_dir(spec.id)) if installed else 0,
+                    "installed_size_bytes": installed_size,
                     "environment_ready": env_ready,
                     "environment_reason": env_reason,
                     "download": self._progress.get(spec.id),
@@ -320,7 +362,7 @@ class ModelManager:
             self._emit("model.download.error", state)
 
     def _do_download(self, spec, dest: Path, cancel: threading.Event, state: dict[str, Any]) -> None:
-        from huggingface_hub import hf_hub_download, snapshot_download  # type: ignore
+        from huggingface_hub import HfApi, hf_hub_download, snapshot_download  # type: ignore
 
         if spec.hf_files:
             for remote in spec.hf_files:
@@ -343,8 +385,23 @@ class ModelManager:
             if cache_dir.exists():
                 shutil.rmtree(cache_dir, ignore_errors=True)
         else:
-            state["message"] = "Downloading model files from Hugging Face…"
-            snapshot_download(repo_id=spec.hf_repo, local_dir=str(dest), max_workers=4)
+            # Download file-by-file so cancel.is_set() can abort between files
+            # instead of waiting for the entire multi-GB snapshot_download().
+            try:
+                files = HfApi().list_repo_files(repo_id=spec.hf_repo)
+            except Exception:  # noqa: BLE001
+                files = []
+            if files:
+                for idx, remote in enumerate(files):
+                    if cancel.is_set():
+                        log.info("Download cancelled for %s before %s", spec.id, remote)
+                        return
+                    state["message"] = f"Downloading {Path(remote).name} ({idx + 1}/{len(files)})…"
+                    hf_hub_download(repo_id=spec.hf_repo, filename=remote, local_dir=str(dest))
+            else:
+                state["message"] = "Downloading model files from Hugging Face…"
+                snapshot_download(repo_id=spec.hf_repo, local_dir=str(dest), max_workers=4)
+        self._invalidate_scan_cache(spec.id)
 
     def _set_status(self, model_id: str, status: ModelStatus, **fields: Any) -> None:
         data: dict[str, Any] = {"status": status.value}
@@ -363,6 +420,7 @@ class ModelManager:
             shutil.rmtree(folder, ignore_errors=True)
         self._set_status(model_id, ModelStatus.NOT_INSTALLED, size_bytes=0, installed_at=None)
         self._progress.pop(model_id, None)
+        self._invalidate_scan_cache(model_id)
 
     def load(self, model_id: str, device: str = "auto") -> dict[str, Any]:
         spec = self._spec(model_id)

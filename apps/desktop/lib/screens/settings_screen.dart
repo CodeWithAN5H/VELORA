@@ -31,6 +31,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _loadingBackups = false;
   String? _updateMessage;
   bool _checkingUpdate = false;
+  double? _draftWaveformBars;
+  double? _draftIdleUnload;
+  double? _draftMaxQueue;
 
   @override
   void initState() {
@@ -429,13 +432,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 8),
             VeloraSlider(
               label: 'Waveform Detail',
-              value: bars,
+              value: _draftWaveformBars ?? bars,
               min: 60,
               max: 240,
               divisions: 12,
-              valueLabel: '${bars.toStringAsFixed(0)} bars',
-              onChanged: (v) => setState(() {}),
-              onChangedEnd: (v) => _savePrefs('appearance', {'waveform_bars': v.round()}),
+              valueLabel: '${(_draftWaveformBars ?? bars).toStringAsFixed(0)} bars',
+              onChanged: (v) => setState(() => _draftWaveformBars = v),
+              onChangedEnd: (v) async {
+                setState(() => _draftWaveformBars = null);
+                await _savePrefs('appearance', {'waveform_bars': v.round()});
+              },
             ),
             Text('Used when new waveforms are fetched for previews.', style: veloraText(size: 11.5, color: VeloraColors.textMuted)),
           ],
@@ -461,14 +467,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             final caps = asMap(m['capabilities']);
             final download = asMap(m['download']);
             final downloading = status == 'downloading';
-            final progress = toDouble(download['progress']);
+            final progressPct = toDouble(download['percent'], toDouble(download['progress']) * 100).clamp(0.0, 100.0);
             final size = installed ? toDouble(m['installed_size_bytes']) : toDouble(m['size_bytes']);
-            final languages = (m['languages'] as List? ?? const []);
+            final languages = (caps['supported_languages'] as List? ?? m['languages'] as List? ?? const []);
             final badges = <Widget>[
               if (loaded) VeloraBadge.cyan('Loaded', iconSvg: 'check-circle', height: 20, fontSize: 10.5),
               if (status == 'installed') VeloraBadge.success('Installed', height: 20, fontSize: 10.5),
               if (status == 'not_installed') const VeloraBadge('Not downloaded', height: 20, fontSize: 10.5),
-              if (status == 'downloading') VeloraBadge.info('Downloading ${(progress * 100).toStringAsFixed(0)}%', height: 20, fontSize: 10.5),
+              if (status == 'downloading') VeloraBadge.info('Downloading ${progressPct.toStringAsFixed(0)}%', height: 20, fontSize: 10.5),
               if (status == 'error') VeloraBadge.error('Error', iconSvg: 'x-circle', height: 20, fontSize: 10.5),
               if (status == 'unavailable') VeloraBadge.warning('Unavailable here', iconSvg: 'alert-triangle', height: 20, fontSize: 10.5),
             ];
@@ -513,7 +519,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ],
                     if (downloading) ...[
                       const SizedBox(height: 10),
-                      VeloraProgress(value: progress > 0 ? progress * 100 : null, height: 5),
+                      VeloraProgress(value: progressPct > 0 ? progressPct : null, height: 5),
                       const SizedBox(height: 4),
                       Text(
                         '${humanBytes(toDouble(download['downloaded_bytes']))} / ${humanBytes(toDouble(download['total_bytes']))}${download['speed_bps'] != null ? ' · ${humanBytes(toDouble(download['speed_bps']))}/s' : ''}',
@@ -623,23 +629,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 10),
             VeloraSlider(
               label: 'Unload model after idle',
-              value: toDouble(gpu['unload_after_idle_seconds'], 0),
+              value: _draftIdleUnload ?? toDouble(gpu['unload_after_idle_seconds'], 0),
               min: 0,
               max: 900,
               divisions: 30,
-              valueLabel: toDouble(gpu['unload_after_idle_seconds'], 0) == 0 ? 'Off' : '${toDouble(gpu['unload_after_idle_seconds']).toStringAsFixed(0)} s',
-              onChanged: (v) {
-                if (v.round() % 30 == 0) _savePrefs('gpu', {'unload_after_idle_seconds': v.round()});
+              valueLabel: (_draftIdleUnload ?? toDouble(gpu['unload_after_idle_seconds'], 0)) == 0 ? 'Off' : '${(_draftIdleUnload ?? toDouble(gpu['unload_after_idle_seconds'])).toStringAsFixed(0)} s',
+              onChanged: (v) => setState(() => _draftIdleUnload = v),
+              onChangedEnd: (v) async {
+                setState(() => _draftIdleUnload = null);
+                await _savePrefs('gpu', {'unload_after_idle_seconds': v.round()});
               },
             ),
             VeloraSlider(
               label: 'Max queued jobs',
-              value: toDouble(gpu['max_queue_size'], 4),
+              value: _draftMaxQueue ?? toDouble(gpu['max_queue_size'], 4),
               min: 1,
               max: 16,
               divisions: 15,
-              valueLabel: '${toDouble(gpu['max_queue_size'], 4).toStringAsFixed(0)} jobs',
-              onChanged: (v) => _savePrefs('gpu', {'max_queue_size': v.round()}),
+              valueLabel: '${(_draftMaxQueue ?? toDouble(gpu['max_queue_size'], 4)).toStringAsFixed(0)} jobs',
+              onChanged: (v) => setState(() => _draftMaxQueue = v),
+              onChangedEnd: (v) async {
+                setState(() => _draftMaxQueue = null);
+                await _savePrefs('gpu', {'max_queue_size': v.round()});
+              },
             ),
           ],
         ),

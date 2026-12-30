@@ -68,10 +68,14 @@ class _DeveloperHubScreenState extends State<DeveloperHubScreen> {
     if (ok != true) return;
     try {
       final created = await app.api.createApiKey(controller.text.trim());
+      final secret = (created['secret'] ?? created['key'] ?? '').toString();
+      // Keep the desktop client authenticated in auto mode when the first key is created.
+      if (secret.isNotEmpty && (app.api.apiKey == null || app.api.apiKey!.isEmpty)) {
+        app.api.apiKey = secret;
+      }
       await _refresh();
       app.notifyInfo('API key created', '${created['name']} · ${created['prefix']}…');
       if (!mounted) return;
-      final secret = (created['secret'] ?? created['key'] ?? '').toString();
       await showVeloraDialog<void>(
         context: context,
         title: 'Copy Your API Key Now',
@@ -80,7 +84,7 @@ class _DeveloperHubScreenState extends State<DeveloperHubScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const VeloraBanner(type: 'warning', text: 'This secret is shown only once. Store it in a safe place now.'),
+            const VeloraBanner(type: 'warning', text: 'This secret is shown only once. It has been attached to this desktop session so you are not locked out.'),
             const SizedBox(height: 12),
             const FieldLabel('Secret key'),
             const SizedBox(height: 6),
@@ -103,6 +107,8 @@ class _DeveloperHubScreenState extends State<DeveloperHubScreen> {
       );
     } catch (e) {
       app.toastError(e);
+    } finally {
+      controller.dispose();
     }
   }
 

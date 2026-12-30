@@ -85,7 +85,15 @@ class VeloraApp:
         self.dubbing = DubbingService(self.db, self.storage, self.generation, self.jobs)
         self.workshop = AudioWorkshop(self.db, self.storage, self.generation)
         self.training = TrainingManager(self.db, self.storage, self.models)
-        self.backups = BackupManager(self.db, self.storage.dir("backups"), self.home)
+        self.backups = BackupManager(
+            self.db,
+            self.storage.dir("backups"),
+            self.home,
+            category_dirs={
+                "generated": self.storage.dir("generated"),
+                "voices": self.storage.dir("voices"),
+            },
+        )
         self.started_at = utcnow()
         self.ensure_defaults()
 

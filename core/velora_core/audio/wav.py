@@ -1,6 +1,7 @@
 """WAV / audio file loading and saving through soundfile."""
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -13,7 +14,9 @@ def load_audio(path: str | Path, target_sr: int | None = None) -> tuple[np.ndarr
     """Load an audio file as float32. Returns (samples, sample_rate).
 
     Mono is returned as 1-D array, multi-channel as (frames, channels).
-    If ``target_sr`` is given and differs, the audio is converted with FFmpeg.
+    If ``target_sr`` is given and differs, the audio is converted with FFmpeg
+    inside a unique temp file in the OS temp directory (never next to the
+    source asset, avoiding concurrent clobbering in ``generated/``).
     """
     path = Path(path)
     if not path.exists():
@@ -25,9 +28,13 @@ def load_audio(path: str | Path, target_sr: int | None = None) -> tuple[np.ndarr
     if target_sr and info.samplerate != target_sr:
         from .ffmpeg import convert_audio
 
-        tmp = path.with_name(f".{path.stem}.{target_sr}.tmp.wav")
-        convert_audio(path, tmp, sample_rate=target_sr, channels=info.channels)
+        fd, tmp_name = tempfile.mkstemp(prefix="velora_rs_", suffix=".wav")
+        import os
+
+        os.close(fd)
+        tmp = Path(tmp_name)
         try:
+            convert_audio(path, tmp, sample_rate=target_sr, channels=info.channels)
             data, sr = sf.read(str(tmp), dtype="float32", always_2d=False)
         finally:
             tmp.unlink(missing_ok=True)

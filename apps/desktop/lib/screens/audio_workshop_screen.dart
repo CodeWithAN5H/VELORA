@@ -201,7 +201,7 @@ class _AudioWorkshopScreenState extends State<AudioWorkshopScreen> {
     });
     try {
       final ordered = _clips.map((c) => c['id'].toString()).where(_checked.contains).toList();
-      final details = await app.api.workshopStitch(ordered, gapMs: _stitchGapMs);
+      final details = await app.api.workshopStitch(ordered, gapMs: _stitchGapMs, outputFormat: _stitchFormat);
       final asset = asMap(details['asset']);
       await _reloadClips(selectId: asset['id'].toString());
       _checked.clear();
@@ -230,12 +230,19 @@ class _AudioWorkshopScreenState extends State<AudioWorkshopScreen> {
         normalizeLufs: lufs,
         filename: _exportFilename.text.trim().isNotEmpty ? '${_exportFilename.text.trim()}.$_exportFormat' : null,
       );
-      final suggested = asMap(asset['meta'])['filename']?.toString() ?? 'export.$_exportFormat';
-      final location = await getSaveLocation(suggestedName: suggested, acceptedTypeGroups: [XTypeGroup(label: _exportFormat.toUpperCase(), extensions: [_exportFormat])]);
-      if (location == null) return;
-      final bytes = await app.api.assetBytes(asset['id'].toString());
-      await XFile.fromData(Uint8List.fromList(bytes)).saveTo(location.path);
-      app.toast('Clip exported', description: location.path, type: 'success');
+      final tempAssetId = asset['id'].toString();
+      try {
+        final suggested = asMap(asset['meta'])['filename']?.toString() ?? 'export.$_exportFormat';
+        final location = await getSaveLocation(suggestedName: suggested, acceptedTypeGroups: [XTypeGroup(label: _exportFormat.toUpperCase(), extensions: [_exportFormat])]);
+        if (location == null) return;
+        final bytes = await app.api.assetBytes(tempAssetId);
+        await XFile.fromData(Uint8List.fromList(bytes)).saveTo(location.path);
+        app.toast('Clip exported', description: location.path, type: 'success');
+      } finally {
+        try {
+          await app.api.deleteAsset(tempAssetId);
+        } catch (_) {}
+      }
     } catch (e) {
       app.toastError(e);
     } finally {

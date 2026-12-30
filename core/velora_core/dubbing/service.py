@@ -566,7 +566,7 @@ class DubbingService:
                     raise JobCancelledError("Cancelled.")
                 ctx.progress(100.0 * idx / len(segments), f"Segment {idx + 1} of {len(segments)}")
                 try:
-                    updated = self.generate_segment(seg["id"], model_id=model_id, auto_fit=auto_fit, ctx=None)
+                    updated = self.generate_segment(seg["id"], model_id=model_id, auto_fit=auto_fit, ctx=ctx)
                     done.append({"segment_id": seg["id"], "asset_id": updated.get("audio_asset_id"), "timing": updated.get("meta", {}).get("timing")})
                 except Exception as exc:  # noqa: BLE001
                     errors.append({"segment_id": seg["id"], "error": str(exc)})

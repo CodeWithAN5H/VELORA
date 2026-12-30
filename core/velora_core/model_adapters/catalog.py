@@ -97,7 +97,9 @@ MODEL_CATALOG: list[ModelSpec] = [
             style_instructions=True,
             pause_cues=True,
             emphasis=False,
-            pace_control=True,
+            # VoxCPM2Adapter does not implement pace/time-stretch control yet; keep
+            # capability declaration honest so UI sliders do not pretend to work.
+            pace_control=False,
             streaming=True,
             fine_tuning=True,
             output_sample_rates=[48000],

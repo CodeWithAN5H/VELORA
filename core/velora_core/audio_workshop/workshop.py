@@ -70,7 +70,7 @@ class AudioWorkshop:
         samples, sr = wav.load_audio(path)
         return asset, samples, sr
 
-    def details(self, asset_id: str, buckets: int = 140) -> dict[str, Any]:
+    def details(self, asset_id: str, buckets: int = 140, silence_threshold_db: float = -44.0) -> dict[str, Any]:
         asset, samples, sr = self._load(asset_id)
         mono = wav.to_mono(samples)
         return {
@@ -84,7 +84,7 @@ class AudioWorkshop:
                 "rms_db": round(spectrum.rms_db(mono), 2),
                 "lufs": spectrum.estimate_lufs(mono),
                 "clipping_pct": spectrum.clipping_percent(samples),
-                "silence_gaps": detect_silence_gaps(mono, sr),
+                "silence_gaps": detect_silence_gaps(mono, sr, threshold_db=silence_threshold_db),
             },
         }
 
@@ -107,22 +107,23 @@ class AudioWorkshop:
         filename: str | None = None,
     ) -> dict[str, Any]:
         asset, samples, sr = self._load(asset_id)
-        mono = wav.to_mono(samples)
+        # Preserve stereo channels when the user selects "Keep source" (channels=None).
+        data = wav.to_mono(samples) if channels == 1 else np.asarray(samples, dtype=np.float32).copy()
         if trim_start is not None or trim_end is not None:
             start = 0.0 if trim_start is None else max(0.0, trim_start)
             end = None if trim_end is None else trim_end
             if end is not None and end <= start:
                 raise ValidationError("Trim end must be greater than trim start.")
-            mono = processor.trim(mono, sr, start, end)
+            data = processor.trim(data, sr, start, end)
         removed_gaps = 0
         if remove_silence:
-            mono, removed_gaps = processor.remove_silence(mono, sr, threshold_db=silence_threshold_db, min_silence_s=min_silence_ms / 1000)
+            data, removed_gaps = processor.remove_silence(data, sr, threshold_db=silence_threshold_db, min_silence_s=min_silence_ms / 1000)
         if fade_in_ms > 0 or fade_out_ms > 0:
-            mono = processor.fade(mono, sr, fade_in_ms / 1000, fade_out_ms / 1000)
+            data = processor.fade(data, sr, fade_in_ms / 1000, fade_out_ms / 1000)
         if normalize_peak_db is not None:
-            mono = processor.normalize(mono, target_db=float(normalize_peak_db))
+            data = processor.normalize(data, target_db=float(normalize_peak_db))
         work = self.storage.dir("cache") / f".wsproc-{new_id('p')}.wav"
-        wav.save_audio(work, mono, sr)
+        wav.save_audio(work, data, sr)
         try:
             if target_lufs is not None:
                 if not ffmpeg.ffmpeg_available():

@@ -73,7 +73,8 @@ def _uptime(started: str) -> float:
 
 @router.get("/gpu", summary="GPU and CUDA information")
 def gpu(app=Depends(get_services)) -> dict[str, Any]:
-    return app.models.status()["gpu"] | {"cuda": app.models.status()["cuda"], "ffmpeg_available": ffmpeg_available()}
+    model_status = app.models.status()
+    return model_status["gpu"] | {"cuda": model_status["cuda"], "ffmpeg_available": ffmpeg_available()}
 
 
 @router.get("/settings", summary="Get all settings")

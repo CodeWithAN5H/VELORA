@@ -32,6 +32,7 @@ class _DialogueStudioScreenState extends State<DialogueStudioScreen> {
   double _progress = 0;
   double _gapMs = 350;
   List<double> _linePeaks = const [];
+  String? _lastPreviewAssetId;
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, Timer> _debounce = {};
 
@@ -99,6 +100,11 @@ class _DialogueStudioScreenState extends State<DialogueStudioScreen> {
     final scene = await app.api.scene(_sceneId!);
     _scene = scene;
     _lines = asMapList(scene['lines']);
+    final activeIds = _lines.map((l) => l['id'].toString()).toSet();
+    for (final staleId in _controllers.keys.where((k) => !activeIds.contains(k)).toList()) {
+      _debounce.remove(staleId)?.cancel();
+      _controllers.remove(staleId)?.dispose();
+    }
     for (final line in _lines) {
       final id = line['id'].toString();
       final existing = _controllers[id];
@@ -369,7 +375,16 @@ class _DialogueStudioScreenState extends State<DialogueStudioScreen> {
     try {
       setState(() => _busy = true);
       final asset = await app.api.exportScene(_sceneId!, gapMs: _gapMs);
-      await app.audio.playAsset(asset['id'].toString(), filename: 'scene.wav');
+      final newId = asset['id'].toString();
+      final prevId = _lastPreviewAssetId;
+      _lastPreviewAssetId = newId;
+      if (prevId != null && prevId != newId) {
+        try {
+          app.audio.evictAsset(prevId);
+          await app.api.deleteAsset(prevId);
+        } catch (_) {}
+      }
+      await app.audio.playAsset(newId, filename: 'scene.wav');
       app.toast('Playing stitched scene', description: '${toDouble(asset['duration']).toStringAsFixed(1)} s', type: 'info');
     } catch (e) {
       app.toastError(e);
@@ -605,20 +620,28 @@ class _DialogueStudioScreenState extends State<DialogueStudioScreen> {
                 if (selectedLine == null)
                   Text('Select a dialogue line to inspect its voice, emotion and generated take.', style: veloraText(size: 12.5, color: VeloraColors.textMuted, height: 1.5))
                 else ...[
-                  const FieldLabel('Character Voice'),
+                  const FieldLabel('Line Voice Override'),
                   const SizedBox(height: 6),
                   if (app.usableVoices.isEmpty)
                     Text('Import a voice in Voice Lab first.', style: veloraText(size: 12, color: VeloraColors.warning))
                   else
                     VeloraSelect<String>(
-                      value: (selectedLine['voice_id'] ?? selectedLine['character_voice_id'] ?? app.usableVoices.first['id']).toString(),
-                      items: app.usableVoices.map((v) => (value: v['id'].toString(), label: v['name'].toString())).toList(),
+                      value: () {
+                        final lineVoice = selectedLine['voice_id']?.toString();
+                        if (lineVoice != null && lineVoice.isNotEmpty) return lineVoice;
+                        final char = asMapList(_project?['characters']).where((c) => c['id'] == selectedLine['character_id']).toList();
+                        final charVoice = char.isNotEmpty ? char.first['voice_id']?.toString() : null;
+                        if (charVoice != null && charVoice.isNotEmpty) return charVoice;
+                        return '';
+                      }(),
+                      items: [
+                        (value: '', label: 'Character / model default'),
+                        ...app.usableVoices.map((v) => (value: v['id'].toString(), label: v['name'].toString())),
+                      ],
                       onChanged: (v) async {
                         try {
-                          await app.api.updateLine(selectedLine['id'].toString(), {'voice_id': v});
-                          if (selectedLine['character_id'] != null) {
-                            await app.api.updateCharacter(selectedLine['character_id'].toString(), {'voice_id': v});
-                          }
+                          // Update only this line's voice override; never overwrite global character voice mapping.
+                          await app.api.updateLine(selectedLine['id'].toString(), {'voice_id': v.isEmpty ? null : v});
                           await _loadScene(app, selectLineId: selectedLine['id']?.toString());
                         } catch (e) {
                           app.toastError(e);
@@ -641,10 +664,10 @@ class _DialogueStudioScreenState extends State<DialogueStudioScreen> {
                     },
                   ),
                   const SizedBox(height: 12),
-                  const FieldLabel('Lead Pause'),
+                  const FieldLabel('Scene Gap'),
                   const SizedBox(height: 4),
                   VeloraSlider(
-                    label: 'Scene gap',
+                    label: 'Gap between lines',
                     value: _gapMs,
                     min: 0,
                     max: 1500,

@@ -127,8 +127,10 @@ def create_app(settings: AppSettings | None = None, velora: VeloraApp | None = N
                 if required and path == "/v1/keys" and request.method == "POST" and client_host in LOCAL_HOSTS and not velora.keys.has_active_keys():
                     required = False
                 if required:
+                    import asyncio
+
                     key = _extract_key(request)
-                    identity = velora.keys.verify(key) if key else None
+                    identity = await asyncio.to_thread(velora.keys.verify, key) if key else None
                     if not identity:
                         response = JSONResponse(
                             status_code=401,

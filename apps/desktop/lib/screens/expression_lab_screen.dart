@@ -26,6 +26,7 @@ class _ExpressionLabScreenState extends State<ExpressionLabScreen> {
     text: 'When silence settles across the observatory dome, every distant harmonic becomes unmistakably clear. Tonight, we listen closer than ever before.',
   );
   final _instructionController = TextEditingController();
+  String? _voiceId;
   String _emotion = 'calm';
   double _intensity = 72;
   double _pace = 0.94;
@@ -76,7 +77,8 @@ class _ExpressionLabScreenState extends State<ExpressionLabScreen> {
   Map<String, dynamic> _params(AppState app, {required bool takeB, String? instructionOverride}) {
     final model = app.modelById(app.activeModelId);
     final caps = asMap(model?['capabilities']);
-    final cloneVoice = app.usableVoices.isNotEmpty ? app.usableVoices.first['id']?.toString() : null;
+    final fallbackVoice = app.usableVoices.isNotEmpty ? app.usableVoices.first['id']?.toString() : null;
+    final cloneVoice = (_voiceId != null && app.usableVoices.any((v) => v['id']?.toString() == _voiceId)) ? _voiceId : fallbackVoice;
     final supportsEmotion = caps['supports_emotion_control'] == true || caps['supports_style_instructions'] == true;
     final builtin = (caps['builtin_voices'] as List? ?? const []).isNotEmpty ? (caps['builtin_voices'] as List).first.toString() : null;
     return {
@@ -249,13 +251,20 @@ class _ExpressionLabScreenState extends State<ExpressionLabScreen> {
                           const SizedBox(width: 8),
                           SizedBox(
                             width: 200,
-                            child: app.installedModels.isEmpty
-                                ? Text('No installed models', style: veloraText(size: 12, color: VeloraColors.warning))
-                                : VeloraSelect<String>(
-                                    value: app.activeModelId,
-                                    items: app.installedModels.map((m) => (value: m['id'].toString(), label: m['name'].toString())).toList(),
-                                    onChanged: (v) => app.selectModel(v),
-                                  ),
+                            child: () {
+                              final readyModels = app.installedModels.where((m) => m['environment_ready'] == true).toList();
+                              if (readyModels.isEmpty) {
+                                return Text('No ready models', style: veloraText(size: 12, color: VeloraColors.warning));
+                              }
+                              final value = readyModels.any((m) => m['id']?.toString() == app.activeModelId)
+                                  ? app.activeModelId
+                                  : readyModels.first['id'].toString();
+                              return VeloraSelect<String>(
+                                value: value,
+                                items: readyModels.map((m) => (value: m['id'].toString(), label: m['name'].toString())).toList(),
+                                onChanged: (v) => app.selectModel(v),
+                              );
+                            }(),
                           ),
                         ],
                       ),
@@ -377,6 +386,21 @@ class _ExpressionLabScreenState extends State<ExpressionLabScreen> {
                   children: [
                     const Overline('Prosody Controls'),
                     const SizedBox(height: 12),
+                    if (caps['supports_zero_shot_cloning'] == true) ...[
+                      const FieldLabel('Voice Profile'),
+                      const SizedBox(height: 6),
+                      if (app.usableVoices.isEmpty)
+                        Text('Import a voice in Voice Lab first.', style: veloraText(size: 11.5, color: VeloraColors.warning))
+                      else
+                        VeloraSelect<String>(
+                          value: (_voiceId != null && app.usableVoices.any((v) => v['id']?.toString() == _voiceId))
+                              ? _voiceId!
+                              : app.usableVoices.first['id'].toString(),
+                          items: app.usableVoices.map((v) => (value: v['id'].toString(), label: v['name'].toString())).toList(),
+                          onChanged: (v) => setState(() => _voiceId = v),
+                        ),
+                      const SizedBox(height: 12),
+                    ],
                     VeloraSlider(
                       label: 'Emotion Intensity',
                       value: _intensity,
@@ -412,9 +436,9 @@ class _ExpressionLabScreenState extends State<ExpressionLabScreen> {
                       value: 64,
                       min: 0,
                       max: 100,
-                      valueLabel: '${supportsEmphasis ? '64%' : 'Locked'}',
-                      enabled: supportsEmphasis,
-                      onChanged: supportsEmphasis ? (_) {} : null,
+                      valueLabel: 'Locked',
+                      enabled: false,
+                      onChanged: null,
                     ),
                     if (!supportsEmphasis)
                       Padding(

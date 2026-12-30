@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,6 +12,26 @@ from ..errors import AudioProcessingError
 
 
 def _binary(name: str) -> str | None:
+    # Honor explicit environment variable overrides before falling back to PATH.
+    specific = os.environ.get(f"VELORA_{name.upper()}")
+    if specific:
+        p = Path(specific)
+        if p.is_file():
+            return str(p)
+        candidate = p / (f"{name}.exe" if os.name == "nt" else name)
+        if candidate.is_file():
+            return str(candidate)
+    bin_dir = os.environ.get("VELORA_FFMPEG_BIN")
+    if bin_dir:
+        p = Path(bin_dir)
+        if p.is_file() and p.stem.lower() == name.lower():
+            return str(p)
+        candidate = p / (f"{name}.exe" if os.name == "nt" else name)
+        if candidate.is_file():
+            return str(candidate)
+        plain = p / name
+        if plain.is_file():
+            return str(plain)
     return shutil.which(name)
 
 

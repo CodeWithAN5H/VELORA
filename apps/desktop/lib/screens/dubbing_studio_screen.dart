@@ -390,7 +390,12 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
     if (ok != true) return;
     setState(() => _busy = true);
     try {
-      final asset = await app.api.exportDubbing(id, originalGainDb: _keepOriginal ? _bgGainDb : null, includeSubtitles: subtitles);
+      final asset = await app.api.exportDubbing(
+        id,
+        originalGainDb: _keepOriginal ? _bgGainDb : null,
+        includeSubtitles: subtitles,
+        filename: filenameController.text.trim().isEmpty ? null : filenameController.text.trim(),
+      );
       final filename = asMap(asset['meta'])['filename']?.toString() ?? 'dubbed.mp4';
       final location = await getSaveLocation(suggestedName: filename);
       if (location == null) {
@@ -645,7 +650,7 @@ class _DubbingStudioScreenState extends State<DubbingStudioScreen> {
                                 const Spacer(),
                                 VeloraBadge.cyan('${targetLang.toUpperCase()} Dub', height: 21, fontSize: 10.5),
                                 const SizedBox(width: 6),
-                                VeloraButton(label: 'Export MP4…', size: VeloraButtonSize.sm, onPressed: _busy || app.audio.currentKey == null && seg?['audio_asset_id'] == null ? null : _exportVideo),
+                                VeloraButton(label: 'Export MP4…', size: VeloraButtonSize.sm, onPressed: _busy || !_segments.any((s) => s['audio_asset_id'] != null) ? null : _exportVideo),
                               ],
                             ),
                           ],

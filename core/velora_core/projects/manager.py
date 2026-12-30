@@ -249,17 +249,35 @@ class ProjectManager:
         if not voice_id and line.get("character_id"):
             char = self.db.query_one("SELECT voice_id FROM characters WHERE id = ?", (line["character_id"],))
             voice_id = char.get("voice_id") if char else None
-        if not voice_id:
+        # Check target model capabilities so non-cloning models (e.g. Piper)
+        # fall back to their default voice instead of failing with CapabilityError.
+        target_model_id = model_id or self.generation.models.loaded_id()
+        supports_cloning = True
+        if target_model_id:
+            try:
+                spec = self.generation.models._spec(target_model_id)
+                supports_cloning = bool(spec.capabilities.zero_shot_cloning)
+            except Exception:  # noqa: BLE001
+                supports_cloning = True
+        language = "en"
+        use_voice_id: str | None = voice_id if supports_cloning else None
+        if voice_id:
+            try:
+                voice = self.generation.voices.get(voice_id)
+                language = voice.get("language") or "en"
+            except Exception:  # noqa: BLE001
+                if supports_cloning:
+                    raise
+        elif supports_cloning:
             raise ValidationError(
                 f"Character '{line.get('character_name') or 'Unknown'}' has no voice assigned.",
-                hint="Assign a voice profile to the character or line first.",
+                hint="Assign a voice profile to the character or line first, or select a model with a built-in voice.",
             )
-        voice = self.generation.voices.get(voice_id)
         return SpeechRequest(
             text=text,
             model_id=model_id,
-            voice_id=voice_id,
-            language=voice.get("language") or "en",
+            voice_id=use_voice_id,
+            language=language,
             emotion=line.get("emotion") or "neutral",
             instruction=line.get("instruction") or None,
             source=source,
@@ -310,7 +328,7 @@ class ProjectManager:
                 try:
                     req = self._line_request(line, model_id, source="dialogue")
                     self.db.update("dialogue_lines", line["id"], {"status": "generating", "updated_at": utcnow()})
-                    result = self.generation.synthesize(req, None)
+                    result = self.generation.synthesize(req, ctx)
                     self.db.update(
                         "dialogue_lines",
                         line["id"],

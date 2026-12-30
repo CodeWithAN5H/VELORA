@@ -20,7 +20,9 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  ApiClient({String? baseUrl}) : baseUrl = baseUrl ?? Platform.environment['VELORA_API_URL'] ?? 'http://127.0.0.1:8765';
+  ApiClient({String? baseUrl, String? apiKey})
+      : baseUrl = baseUrl ?? Platform.environment['VELORA_API_URL'] ?? 'http://127.0.0.1:8765',
+        apiKey = apiKey ?? Platform.environment['VELORA_API_KEY'];
 
   String baseUrl;
   String? apiKey;
@@ -283,8 +285,12 @@ class ApiClient {
   }
   Future<Map<String, dynamic>> saveDubbingSubtitles(String id, String content, {String fmt = 'srt'}) async =>
       asMap(await _json('PUT', '/dubbing/jobs/$id/subtitles', body: {'content': content, 'fmt': fmt}));
-  Future<Map<String, dynamic>> exportDubbing(String id, {double? originalGainDb = -12.0, bool includeSubtitles = true}) async =>
-      asMap(await _json('POST', '/dubbing/jobs/$id/export', body: {'original_gain_db': originalGainDb, 'include_subtitles': includeSubtitles}));
+  Future<Map<String, dynamic>> exportDubbing(String id, {double? originalGainDb = -12.0, bool includeSubtitles = true, String? filename}) async =>
+      asMap(await _json('POST', '/dubbing/jobs/$id/export', body: {
+        'original_gain_db': originalGainDb,
+        'include_subtitles': includeSubtitles,
+        if (filename != null && filename.trim().isNotEmpty) 'filename': filename.trim(),
+      }));
 
   // --- audio workshop ------------------------------------------------------
   Future<List<Map<String, dynamic>>> workshopClips() async => asMapList(await _json('GET', '/workshop'));
@@ -293,8 +299,8 @@ class ApiClient {
   Future<Map<String, dynamic>> workshopDetails(String assetId) async => asMap(await _json('GET', '/workshop/$assetId'));
   Future<Map<String, dynamic>> workshopProcess(String assetId, Map<String, dynamic> options) async =>
       asMap(await _json('POST', '/workshop/$assetId/process', body: options));
-  Future<Map<String, dynamic>> workshopStitch(List<String> assetIds, {double gapMs = 0}) async =>
-      asMap(await _json('POST', '/workshop/stitch', body: {'asset_ids': assetIds, 'gap_ms': gapMs}));
+  Future<Map<String, dynamic>> workshopStitch(List<String> assetIds, {double gapMs = 0, String outputFormat = 'wav'}) async =>
+      asMap(await _json('POST', '/workshop/stitch', body: {'asset_ids': assetIds, 'gap_ms': gapMs, 'output_format': outputFormat}));
   Future<List<Map<String, dynamic>>> workshopBatch(List<String> assetIds, Map<String, dynamic> options) async =>
       asMapList(await _json('POST', '/workshop/batch', body: {'asset_ids': assetIds, 'options': options}));
 

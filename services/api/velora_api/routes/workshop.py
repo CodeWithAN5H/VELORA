@@ -26,8 +26,8 @@ async def import_clip(file: UploadFile = File(...), app=Depends(get_services)) -
 
 
 @router.get("/{asset_id}", summary="Clip details, metrics, silence gaps and waveform")
-def clip_details(asset_id: str, app=Depends(get_services)) -> dict[str, Any]:
-    return app.workshop.details(asset_id)
+def clip_details(asset_id: str, silence_threshold_db: float = -44.0, app=Depends(get_services)) -> dict[str, Any]:
+    return app.workshop.details(asset_id, silence_threshold_db=silence_threshold_db)
 
 
 @router.post("/{asset_id}/process", status_code=status.HTTP_201_CREATED, summary="Trim, clean, normalize and convert")
