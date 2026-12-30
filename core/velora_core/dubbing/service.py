@@ -475,6 +475,18 @@ class DubbingService:
             # No voice profile: speak with the model's default voice. The timing
             # record says so, so a default voice is never mistaken for a clone.
             voice_note = "No voice profile is assigned. The model's default voice was used."
+        trim_pref = True
+        try:
+            row_pref = self.db.query_one("SELECT value FROM settings WHERE key = 'prefs'")
+            if row_pref:
+                import json
+
+                prefs = json.loads(row_pref["value"]) if isinstance(row_pref["value"], str) else row_pref["value"]
+                gen_prefs = (prefs or {}).get("generation") or {}
+                if "trim_silence" in gen_prefs:
+                    trim_pref = bool(gen_prefs["trim_silence"])
+        except Exception:  # noqa: BLE001
+            trim_pref = True
         req = SpeechRequest(
             text=text,
             model_id=adapter.spec.id,
@@ -483,7 +495,7 @@ class DubbingService:
             emotion=seg.get("emotion") or "neutral",
             instruction=seg.get("instruction") or None,
             auto_master=False,
-            trim_silence=True,
+            trim_silence=trim_pref,
             source="dubbing",
         )
         self.db.update("dubbing_segments", segment_id, {"status": "generating"})
@@ -520,7 +532,10 @@ class DubbingService:
             "tempo": tempo_applied,
             "on_sync": abs(drift) <= 0.25,
             "voice_applied": use_voice,
+            "truncated_warning": bool(result.get("truncated_warning")),
         }
+        if result.get("warnings"):
+            meta["timing"]["warnings"] = list(result["warnings"])
         if voice_note:
             meta["timing"]["voice_note"] = voice_note
         self.db.update(
@@ -562,24 +577,72 @@ class DubbingService:
         return self.jobs.create("dubbing_generate", {"dubbing_id": dubbing_id, "model_id": model_id, "auto_fit": auto_fit}, runner)
 
     def mix(self, dubbing_id: str, *, original_gain_db: float = -12.0, dialogue_gain_db: float = 0.0, target_sr: int = 48000) -> Path:
-        """Build the mixed soundtrack: timed dubbed dialogue over ducked original audio."""
+        """Build the mixed soundtrack: timed dubbed dialogue over ducked original audio.
+
+        Sizes the dialogue timeline to fit every generated segment without
+        silently cropping audio past ``media.duration``. Records overrun and
+        segment-overlap diagnostics in job metadata (``meta.last_mix``).
+        """
         row = self._row(dubbing_id)
         segments = [s for s in self.segments(dubbing_id) if s.get("audio_asset_id")]
         if not segments:
             raise ValidationError("No generated dialogue segments to mix yet.")
-        duration = float(row["meta"].get("media", {}).get("duration") or 0.0)
-        timeline = np.zeros(int(max(duration, 1.0) * target_sr), dtype=np.float32)
+        media_duration = float(row["meta"].get("media", {}).get("duration") or 0.0)
+        gain_lin = 10 ** (dialogue_gain_db / 20)
+        loaded: list[tuple[dict[str, Any], int, np.ndarray]] = []
         for seg in segments:
             asset = self.generation.get_asset(seg["audio_asset_id"])
             path = self.generation.asset_path(asset)
             if not path.exists():
                 continue
-            data, sr = wav.load_audio(path, target_sr=target_sr)
+            data, _sr = wav.load_audio(path, target_sr=target_sr)
             mono = wav.to_mono(data)
-            offset = int(float(seg["start"]) * target_sr)
-            end = min(len(timeline), offset + len(mono))
-            if end > offset:
-                timeline[offset:end] += mono[: end - offset] * (10 ** (dialogue_gain_db / 20))
+            offset = max(0, int(round(float(seg["start"]) * target_sr)))
+            loaded.append((seg, offset, mono))
+        if not loaded:
+            raise ValidationError("Generated audio files for this dubbing job are missing.")
+
+        loaded.sort(key=lambda item: item[1])
+        base_len = int(round(max(media_duration, 1.0) * target_sr))
+        max_end = max(offset + len(mono) for _, offset, mono in loaded)
+        required_len = max(base_len, max_end)
+        overrun_ms = 0.0
+        if media_duration > 0 and max_end > int(round(media_duration * target_sr)):
+            overrun_ms = round((max_end - int(round(media_duration * target_sr))) * 1000.0 / target_sr, 1)
+            log.warning(
+                "Dubbing %s soundtrack extends %.1f ms past source media duration (%.3f s); preserving full audio",
+                dubbing_id,
+                overrun_ms,
+                media_duration,
+            )
+
+        overlaps: list[dict[str, Any]] = []
+        prev_seg: dict[str, Any] | None = None
+        prev_end = 0
+        for seg, offset, mono in loaded:
+            if prev_seg is not None and offset < prev_end:
+                overlap_ms = round((prev_end - offset) * 1000.0 / target_sr, 1)
+                overlaps.append(
+                    {
+                        "previous_segment_id": prev_seg["id"],
+                        "segment_id": seg["id"],
+                        "overlap_ms": overlap_ms,
+                    }
+                )
+                log.warning(
+                    "Dubbing %s segment %s overlaps %s by %.1f ms",
+                    dubbing_id,
+                    prev_seg["id"],
+                    seg["id"],
+                    overlap_ms,
+                )
+            prev_seg = seg
+            prev_end = max(prev_end, offset + len(mono))
+
+        timeline = np.zeros(required_len, dtype=np.float32)
+        for _seg, offset, mono in loaded:
+            timeline[offset : offset + len(mono)] += mono * gain_lin
+
         work = self.workdir(dubbing_id)
         original_audio_path = work / "original_48k.wav"
         if original_gain_db is not None:
@@ -596,10 +659,22 @@ class DubbingService:
                 mixed = timeline
         else:
             mixed = timeline
-        mixed = np.clip(mixed, -1.0, 1.0)
+        peak = float(np.max(np.abs(mixed))) if mixed.size else 0.0
+        if peak > 1.0:
+            # Gentle peak protection prevents harsh clipping when overlapping segments sum above 0 dBFS.
+            mixed = mixed * (0.98 / peak)
         out = work / "mix.wav"
         wav.save_audio(out, mixed, target_sr)
-        self._set(dubbing_id, status="mixed", current_step="mix")
+        job_meta = dict(row.get("meta") or {})
+        job_meta["last_mix"] = {
+            "duration": round(len(mixed) / float(target_sr), 3),
+            "media_duration": round(media_duration, 3),
+            "overrun_ms": overrun_ms,
+            "overlaps": overlaps,
+            "peak_before_limit": round(peak, 4),
+            "sample_rate": target_sr,
+        }
+        self._set(dubbing_id, status="mixed", current_step="mix", meta=job_meta)
         return out
 
     # --- step 10: subtitles and export ------------------------------------
@@ -626,6 +701,8 @@ class DubbingService:
         row = self._row(dubbing_id)
         work = self.workdir(dubbing_id)
         mix_path = self.mix(dubbing_id, original_gain_db=original_gain_db)
+        refreshed = self._row(dubbing_id)
+        last_mix = (refreshed.get("meta") or {}).get("last_mix") or {}
         has_video = bool(row["meta"].get("has_video", False))
         base = Path(filename).stem if filename else f"{row['title']}_dub_{row.get('target_language') or 'xx'}"
         out_dir = self.storage.dir("generated")
@@ -647,6 +724,8 @@ class DubbingService:
                     "target_language": row.get("target_language"),
                     "filename": f"{base}.mp4",
                     "has_video": True,
+                    "audio_overrun_ms": last_mix.get("overrun_ms", 0.0),
+                    "overlaps": last_mix.get("overlaps", []),
                 },
             )
         else:

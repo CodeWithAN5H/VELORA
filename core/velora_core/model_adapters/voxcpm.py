@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import math
+import random
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +20,58 @@ from ..errors import CapabilityError, EngineUnavailableError, GpuOutOfMemoryErro
 from .base import ModelAdapter, SynthesisRequest, SynthesisResult
 
 log = logging.getLogger("velora.voxcpm")
+
+# VoxCPM2 can stop on its own stop token before the last word is finished
+# (upstream issue OpenBMB/VoxCPM #213). Such a clip ends at full speech level
+# with no decay. Retry the generation when the end looks cut off, keep the
+# least-abrupt take if all attempts fail, and always surface a warning flag.
+_MAX_ATTEMPTS = 3
+_ABRUPT_TAIL_DB = -6.0
+
+
+def tail_level_vs_speech(samples: np.ndarray, sample_rate: int) -> float | None:
+    """Level of the last 40 ms of speech minus overall speech RMS, in dB.
+
+    The end of speech is located using the last sample above -50 dBFS so
+    trailing silence does not mask an abrupt cutoff. Returns None if silent.
+    """
+    mono = np.asarray(samples, dtype=np.float32)
+    if mono.ndim > 1:
+        mono = mono.mean(axis=1)
+    mono = mono.reshape(-1)
+    if mono.size == 0 or sample_rate <= 0:
+        return None
+    threshold = 10 ** (-50 / 20)
+    active = np.flatnonzero(np.abs(mono) > threshold)
+    if active.size == 0:
+        return None
+    speech = float(np.sqrt(np.mean(np.square(mono[active], dtype=np.float64))))
+    if speech <= 0:
+        return None
+    last = int(active[-1])
+    window = max(1, int(0.04 * sample_rate))
+    tail = float(np.sqrt(np.mean(np.square(mono[max(0, last - window + 1) : last + 1], dtype=np.float64))))
+    return 20 * math.log10((tail + 1e-9) / (speech + 1e-9))
+
+
+def ends_abruptly(samples: np.ndarray, sample_rate: int, threshold_db: float = _ABRUPT_TAIL_DB) -> bool:
+    """True when the clip stops at full speech level with no natural decay."""
+    level = tail_level_vs_speech(samples, sample_rate)
+    return level is not None and level > threshold_db
+
+
+def _seed_torch(seed: int) -> None:
+    import sys
+
+    torch = sys.modules.get("torch")
+    if torch is None:
+        return
+    try:
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
+    except Exception:  # noqa: BLE001
+        return
 
 
 class VoxCPMAdapter(ModelAdapter):
@@ -145,22 +199,67 @@ class VoxCPMAdapter(ModelAdapter):
             "cfg_value": float(request.cfg_value),
             "inference_timesteps": int(request.inference_timesteps),
         }
-        if request.seed is not None:
-            kwargs["seed"] = int(request.seed)
         if request.reference_audio:
             kwargs["reference_wav_path"] = str(request.reference_audio)
-        try:
-            wav = self._model.generate(**kwargs)
-        except Exception as exc:  # noqa: BLE001
-            if _is_oom(exc):
-                raise GpuOutOfMemoryError(
-                    "GPU ran out of memory during generation.",
-                    hint="Use a shorter text block, unload other models, or retry.",
-                ) from exc
-            raise EngineUnavailableError(f"VoxCPM2 generation failed: {exc}") from exc
-        samples = np.asarray(wav, dtype=np.float32)
         sample_rate = int(getattr(self._model, "tts_model", self._model).sample_rate)
-        return SynthesisResult(samples=samples, sample_rate=sample_rate, meta={"engine": "voxcpm2"})
+        # Upstream voxcpm.generate() has no seed kwarg; seed PyTorch directly
+        # and vary seed across retries so an abrupt cutoff is not repeated.
+        base_seed = int(request.seed) if request.seed is not None else random.randrange(2**31 - 1)
+        best_samples: np.ndarray | None = None
+        best_tail_db: float | None = None
+        truncated = False
+        attempts = 0
+        for attempt in range(_MAX_ATTEMPTS):
+            attempts = attempt + 1
+            _seed_torch(base_seed + attempt)
+            try:
+                wav = self._model.generate(**kwargs)
+            except Exception as exc:  # noqa: BLE001
+                if _is_oom(exc):
+                    raise GpuOutOfMemoryError(
+                        "GPU ran out of memory during generation.",
+                        hint="Use a shorter text block, unload other models, or retry.",
+                    ) from exc
+                raise EngineUnavailableError(f"VoxCPM2 generation failed: {exc}") from exc
+            samples = np.asarray(wav, dtype=np.float32)
+            tail_db = tail_level_vs_speech(samples, sample_rate)
+            abrupt = tail_db is not None and tail_db > _ABRUPT_TAIL_DB
+            if best_samples is None or (
+                tail_db is not None and (best_tail_db is None or tail_db < best_tail_db)
+            ):
+                best_samples = samples
+                best_tail_db = tail_db
+            if not abrupt:
+                truncated = False
+                best_samples = samples
+                best_tail_db = tail_db
+                break
+            truncated = True
+            if attempt + 1 < _MAX_ATTEMPTS:
+                log.warning(
+                    "VoxCPM2 output ended abruptly (attempt %d/%d, tail %.1f dB vs speech), retrying",
+                    attempts,
+                    _MAX_ATTEMPTS,
+                    tail_db if tail_db is not None else 0.0,
+                )
+            else:
+                log.warning(
+                    "VoxCPM2 output still ended abruptly after %d attempts (best tail %.1f dB vs speech)",
+                    attempts,
+                    best_tail_db if best_tail_db is not None else 0.0,
+                )
+        meta: dict = {
+            "engine": "voxcpm2",
+            "attempts": attempts,
+            "truncated_warning": truncated,
+        }
+        if best_tail_db is not None:
+            meta["tail_vs_speech_db"] = round(best_tail_db, 2)
+        return SynthesisResult(
+            samples=best_samples if best_samples is not None else np.zeros(0, dtype=np.float32),
+            sample_rate=sample_rate,
+            meta=meta,
+        )
 
 
 def _is_oom(exc: BaseException) -> bool:

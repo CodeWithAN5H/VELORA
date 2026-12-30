@@ -130,18 +130,58 @@ def parse_cues(text: str, default_pause_ms: int = 350) -> list[dict[str, Any]]:
     return segments
 
 
-def _trim_edge_silence(samples: np.ndarray, sample_rate: int, threshold_db: float = -50.0) -> np.ndarray:
-    mono = np.abs(samples if samples.ndim == 1 else samples.max(axis=1))
-    if mono.size == 0:
-        return samples
-    threshold = 10 ** (threshold_db / 20)
-    idx = np.flatnonzero(mono > threshold)
-    if idx.size == 0:
-        return samples
-    pad = int(0.02 * sample_rate)
-    start = max(0, int(idx[0]) - pad)
-    end = min(len(mono), int(idx[-1]) + pad)
-    return samples[start:end]
+def _trim_edge_silence(
+    samples: np.ndarray,
+    sample_rate: int,
+    threshold_db: float = -58.0,
+    pad_lead_ms: float = 40.0,
+    pad_trail_ms: float = 80.0,
+    frame_ms: float = 10.0,
+    fade_ms: float = 8.0,
+) -> np.ndarray:
+    """Trim leading/trailing silence using short-window RMS energy.
+
+    Uses frame RMS rather than single-sample peaks and preserves a generous
+    trailing pad (80 ms default) of *real* audio samples so soft consonants
+    (/s/, /t/, /f/, /k/) and natural decays are not clipped. Never appends
+    artificial silence beyond the original array bounds.
+    """
+    arr = np.asarray(samples, dtype=np.float32)
+    if arr.size == 0 or sample_rate <= 0:
+        return arr
+    mono = arr if arr.ndim == 1 else np.abs(arr).max(axis=1)
+    frame = max(1, int(sample_rate * frame_ms / 1000.0))
+    n_frames = (len(mono) + frame - 1) // frame
+    threshold = 10 ** (threshold_db / 20.0)
+    active_frames: list[int] = []
+    for i in range(n_frames):
+        chunk = mono[i * frame : min(len(mono), (i + 1) * frame)]
+        rms = float(np.sqrt(np.mean(np.square(chunk, dtype=np.float64))))
+        if rms > threshold:
+            active_frames.append(i)
+    if not active_frames:
+        return arr
+    lead_pad = int(sample_rate * pad_lead_ms / 1000.0)
+    trail_pad = int(sample_rate * pad_trail_ms / 1000.0)
+    first_sample = active_frames[0] * frame
+    last_sample = min(len(mono), (active_frames[-1] + 1) * frame)
+    start = max(0, first_sample - lead_pad)
+    end = min(len(mono), last_sample + trail_pad)
+    out = arr[start:end].copy()
+    # Apply a gentle micro-fade only where we actually trimmed into the clip,
+    # to avoid clicks without altering untouched ends.
+    fade_n = min(len(out) // 4, int(sample_rate * fade_ms / 1000.0))
+    if end < len(mono) and fade_n > 1:
+        ramp = np.linspace(1.0, 0.0, fade_n, dtype=np.float32)
+        if out.ndim == 2:
+            ramp = ramp[:, None]
+        out[-fade_n:] *= ramp
+    if start > 0 and fade_n > 1:
+        ramp = np.linspace(0.0, 1.0, fade_n, dtype=np.float32)
+        if out.ndim == 2:
+            ramp = ramp[:, None]
+        out[:fade_n] *= ramp
+    return out
 
 
 class GenerationService:
@@ -300,6 +340,10 @@ class GenerationService:
 
         pieces: list[np.ndarray] = []
         sample_rate: int | None = None
+        engine_attempts = 0
+        truncated_warning = False
+        tail_vs_speech_db: float | None = None
+        warnings: list[str] = []
         for idx, seg in enumerate(segments):
             if ctx:
                 ctx.check_cancel()
@@ -328,6 +372,17 @@ class GenerationService:
                 inference_timesteps=req.inference_timesteps,
             )
             result = adapter.synthesize(syn_req)
+            if isinstance(result.meta, dict):
+                engine_attempts += int(result.meta.get("attempts") or 1)
+                if result.meta.get("truncated_warning"):
+                    truncated_warning = True
+                    warnings.append(
+                        f"Segment {idx + 1} may have ended abruptly (engine stopped before natural decay)."
+                    )
+                if "tail_vs_speech_db" in result.meta:
+                    tail_vs_speech_db = float(result.meta["tail_vs_speech_db"])
+            else:
+                engine_attempts += 1
             chunk = np.asarray(result.samples, dtype=np.float32)
             if chunk.ndim == 2:
                 chunk = chunk.mean(axis=1)
@@ -389,23 +444,30 @@ class GenerationService:
         if mastered_path != raw_path:
             mastered_path.unlink(missing_ok=True)
 
+        asset_meta = {
+            "model_id": adapter.spec.id,
+            "model_name": adapter.spec.name,
+            "voice_id": req.voice_id,
+            "voice_name": voice["name"] if voice else req.builtin_voice,
+            "language": req.language,
+            "emotion": preset.id,
+            "text": text,
+            "lufs": lufs,
+            "peak_db": peak_db,
+            "elapsed_seconds": round(time.perf_counter() - started, 2),
+            "seed": req.seed,
+            "sample_rate": final_sr,
+            "attempts": engine_attempts,
+            "truncated_warning": truncated_warning,
+        }
+        if tail_vs_speech_db is not None:
+            asset_meta["tail_vs_speech_db"] = tail_vs_speech_db
+        if warnings:
+            asset_meta["warnings"] = warnings
         asset = self._register_asset(
             final_tmp,
             source=req.source,
-            meta={
-                "model_id": adapter.spec.id,
-                "model_name": adapter.spec.name,
-                "voice_id": req.voice_id,
-                "voice_name": voice["name"] if voice else req.builtin_voice,
-                "language": req.language,
-                "emotion": preset.id,
-                "text": text,
-                "lufs": lufs,
-                "peak_db": peak_db,
-                "elapsed_seconds": round(time.perf_counter() - started, 2),
-                "seed": req.seed,
-                "sample_rate": final_sr,
-            },
+            meta=asset_meta,
         )
         meta = asset["meta"]
         elapsed = time.perf_counter() - started
@@ -418,6 +480,9 @@ class GenerationService:
         result["peak_db"] = peak_db
         result["rtf"] = rtf
         result["elapsed_seconds"] = meta["elapsed_seconds"]
+        result["truncated_warning"] = truncated_warning
+        if warnings:
+            result["warnings"] = warnings
         return result
 
     def submit(self, req: SpeechRequest) -> dict[str, Any]:

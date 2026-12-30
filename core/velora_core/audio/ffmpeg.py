@@ -161,17 +161,50 @@ def mux_video(
     out_path: str | Path,
     *,
     subtitle: str | Path | None = None,
+    pad_video: bool = True,
 ) -> Path:
-    """Combine a video stream with a finished soundtrack and optional subtitles."""
+    """Combine a video stream with a finished soundtrack and optional subtitles.
+
+    Never passes ``-shortest``, which silently chops trailing dubbed words when
+    the soundtrack runs past the video stream end. If the soundtrack is longer
+    than the video stream and ``pad_video`` is True, the last video frame is
+    cloned (``tpad=stop_mode=clone``) so the full audio ending is preserved.
+    """
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    pad_seconds = 0.0
+    if pad_video:
+        try:
+            v_info = probe(video)
+            a_info = probe(audio)
+            v_dur = float(v_info.get("duration") or 0.0)
+            a_dur = float(a_info.get("duration") or 0.0)
+            if v_dur > 0 and a_dur > v_dur + 0.02:
+                pad_seconds = a_dur - v_dur
+        except Exception:  # noqa: BLE001
+            pad_seconds = 0.0
     args = ["ffmpeg", "-y", "-i", str(video), "-i", str(audio)]
     if subtitle is not None and Path(subtitle).exists():
         args += ["-i", str(subtitle), "-map", "0:v:0", "-map", "1:a:0", "-map", "2:0"]
         args += ["-c:s", "mov_text" if out_path.suffix.lower() in {".mp4", ".mov", ".m4v"} else "srt"]
     else:
         args += ["-map", "0:v:0", "-map", "1:a:0"]
-    args += ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out_path)]
+    if pad_seconds > 0:
+        args += [
+            "-vf",
+            f"tpad=stop_mode=clone:stop_duration={pad_seconds:.3f}",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+        ]
+    else:
+        args += ["-c:v", "copy"]
+    args += ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out_path)]
     _run(args, timeout=1800)
     return out_path
 
