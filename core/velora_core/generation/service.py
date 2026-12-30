@@ -354,9 +354,12 @@ class GenerationService:
         # Keep one deterministic session seed across every segment of a single generation
         # so multi-segment speech never randomly shifts voice identity or style.
         session_seed = int(req.seed) if req.seed is not None else random.randrange(2**31 - 1)
-        seg_reference_audio = reference_audio
+        supports_continuation = bool(getattr(adapter, "supports_continuation", False))
         anchor_path: Path | None = None
+        anchor_text: str | None = None
+        anchor_emotion: str | None = None
         speaker_anchored = False
+        anchor_mode = "none"
         try:
             for idx, seg in enumerate(segments):
                 if ctx:
@@ -379,10 +382,29 @@ class GenerationService:
                         style=req.style,
                         custom_instruction=req.instruction,
                     ) or None
+                seg_reference_audio = reference_audio
+                seg_prompt_audio: str | None = None
+                seg_prompt_text: str | None = None
+                if idx > 0 and anchor_path is not None:
+                    same_emotion = seg_emotion == anchor_emotion
+                    if supports_continuation and same_emotion and anchor_text:
+                        # Continue Segment 1's exact acoustic delivery (whisper, calm,
+                        # breathiness, pacing). Keep reference_audio if the user provided
+                        # one (combined ref_continuation mode) to lock speaker identity.
+                        seg_prompt_audio = str(anchor_path)
+                        seg_prompt_text = anchor_text
+                        anchor_mode = "ref_continuation" if reference_audio else "continuation"
+                    elif seg_reference_audio is None:
+                        # Inline emotion changed without user reference audio: anchor
+                        # timbre only so the new emotion instruction can take effect.
+                        seg_reference_audio = str(anchor_path)
+                        anchor_mode = "reference"
                 syn_req = SynthesisRequest(
                     text=seg["text"],
                     language=lang_code,
                     reference_audio=seg_reference_audio,
+                    prompt_audio=seg_prompt_audio,
+                    prompt_text=seg_prompt_text,
                     builtin_voice=req.builtin_voice,
                     emotion=seg_emotion,
                     instruction=instruction,
@@ -421,12 +443,16 @@ class GenerationService:
                     finally:
                         tmp_in.unlink(missing_ok=True)
                         tmp_out.unlink(missing_ok=True)
-                # Anchor subsequent segments to Segment 1's voice identity when no
-                # reference audio was provided on a zero-shot cloning model (e.g. VoxCPM2).
-                if idx == 0 and seg_reference_audio is None and caps.zero_shot_cloning and len(segments) > 1 and chunk.size > 0:
+                # Save Segment 1 as an acoustic anchor for multi-segment synthesis on
+                # zero-shot cloning / continuation-capable models (e.g. VoxCPM2).
+                if idx == 0 and len(segments) > 1 and chunk.size > 0 and (
+                    supports_continuation or (reference_audio is None and caps.zero_shot_cloning)
+                ):
                     anchor_path = self.storage.dir("cache") / f".anchor-{new_id('a')}.wav"
                     wav.save_audio(anchor_path, chunk, sample_rate)
-                    seg_reference_audio = str(anchor_path)
+                    # Add trailing space because VoxCPM2 concatenates prompt_text + target_text verbatim.
+                    anchor_text = seg["text"].rstrip() + " "
+                    anchor_emotion = seg_emotion
                     speaker_anchored = True
                 pieces.append(chunk)
                 explicit_gap = seg.get("pause_after_ms")
@@ -490,6 +516,7 @@ class GenerationService:
             "seed": req.seed,
             "session_seed": session_seed,
             "speaker_anchored": speaker_anchored,
+            "anchor_mode": anchor_mode,
             "sample_rate": final_sr,
             "attempts": engine_attempts,
             "truncated_warning": truncated_warning,

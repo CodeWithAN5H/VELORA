@@ -55,18 +55,19 @@ def test_download_worker_emits_progress_events_with_percent_and_speed(velora) ->
     assert any(ev == "model.download.completed" and data["percent"] == 100.0 for ev, data in events)
 
 
-def test_multi_segment_generation_anchors_speaker_and_shares_seed(velora) -> None:
+def test_multi_segment_generation_uses_continuation_and_shares_seed(velora) -> None:
     sr = 24000
     seen_requests: list[SynthesisRequest] = []
     anchor_existed_on_seg2: list[bool] = []
 
     class _FakeVox:
         spec = CATALOG_BY_ID["voxcpm2"]
+        supports_continuation = True
 
         def synthesize(self, req: SynthesisRequest) -> SynthesisResult:
             seen_requests.append(req)
             if len(seen_requests) == 2:
-                anchor_existed_on_seg2.append(bool(req.reference_audio and Path(req.reference_audio).exists()))
+                anchor_existed_on_seg2.append(bool(req.prompt_audio and Path(req.prompt_audio).exists()))
             return SynthesisResult(samples=_sine(0.5, sr), sample_rate=sr, meta={"engine": "voxcpm2"})
 
     with patch.object(velora.models, "ensure_loaded", return_value=_FakeVox()), patch.object(ffmpeg, "ffmpeg_available", return_value=False):
@@ -82,29 +83,107 @@ def test_multi_segment_generation_anchors_speaker_and_shares_seed(velora) -> Non
         )
 
     assert len(seen_requests) == 2
-    # Same deterministic session seed passed to every segment
     assert seen_requests[0].seed is not None
     assert seen_requests[0].seed == seen_requests[1].seed
-    # Segment 1 has no reference audio; Segment 2 is anchored to Segment 1's WAV
+    # Segment 1 uses voice-design; Segment 2 continues Segment 1 via prompt_audio + prompt_text
     assert seen_requests[0].reference_audio is None
-    assert seen_requests[1].reference_audio is not None
+    assert seen_requests[0].prompt_audio is None
+    assert seen_requests[1].reference_audio is None
+    assert seen_requests[1].prompt_audio is not None
+    assert seen_requests[1].prompt_text == "When silence settles across the dome, "
     assert anchor_existed_on_seg2 == [True]
-    # Temp anchor file is cleaned up after synthesis
-    assert not Path(seen_requests[1].reference_audio).exists()
-    # Both segments receive identical emotion and style instruction
-    assert seen_requests[0].emotion == "whispering"
-    assert seen_requests[1].emotion == "whispering"
-    assert seen_requests[0].instruction == seen_requests[1].instruction
-    assert "whisper" in (seen_requests[0].instruction or "").lower()
+    assert not Path(seen_requests[1].prompt_audio).exists()
     stored = velora.generation.get_asset(result["id"])
     assert stored["meta"]["speaker_anchored"] is True
+    assert stored["meta"]["anchor_mode"] == "continuation"
     assert stored["meta"]["session_seed"] == seen_requests[0].seed
 
 
-def test_voxcpm_control_prompt_is_concise_deduped_and_boosts_cfg(tmp_path: Path) -> None:
+def test_multi_segment_with_reference_uses_ref_continuation(velora, tmp_path: Path) -> None:
+    sr = 24000
+    ref_wav = tmp_path / "user_ref.wav"
+    import soundfile as sf
+
+    sf.write(str(ref_wav), _sine(1.0, sr), sr)
+    voice = velora.voices.create_from_bytes(
+        filename="user_ref.wav",
+        data=ref_wav.read_bytes(),
+        name="Test Ref",
+        language="en",
+    )
+    seen_requests: list[SynthesisRequest] = []
+
+    class _FakeVox:
+        spec = CATALOG_BY_ID["voxcpm2"]
+        supports_continuation = True
+
+        def synthesize(self, req: SynthesisRequest) -> SynthesisResult:
+            seen_requests.append(req)
+            return SynthesisResult(samples=_sine(0.5, sr), sample_rate=sr, meta={"engine": "voxcpm2"})
+
+    with patch.object(velora.models, "ensure_loaded", return_value=_FakeVox()), patch.object(ffmpeg, "ffmpeg_available", return_value=False):
+        result = velora.generation.synthesize(
+            SpeechRequest(
+                text="First whispered line, [pause 0.4s] second whispered line.",
+                model_id="voxcpm2",
+                voice_id=voice["id"],
+                emotion="whispering",
+                auto_master=False,
+                trim_silence=False,
+            )
+        )
+
+    assert len(seen_requests) == 2
+    assert seen_requests[0].reference_audio is not None
+    assert seen_requests[0].prompt_audio is None
+    # Combined ref_continuation locks user reference AND continues Segment 1's whisper
+    assert seen_requests[1].reference_audio == seen_requests[0].reference_audio
+    assert seen_requests[1].prompt_audio is not None
+    assert seen_requests[1].prompt_text == "First whispered line, "
+    assert not Path(seen_requests[1].prompt_audio).exists()
+    stored = velora.generation.get_asset(result["id"])
+    assert stored["meta"]["anchor_mode"] == "ref_continuation"
+
+
+def test_inline_emotion_change_skips_continuation_so_new_emotion_applies(velora) -> None:
+    sr = 24000
+    seen_requests: list[SynthesisRequest] = []
+
+    class _FakeVox:
+        spec = CATALOG_BY_ID["voxcpm2"]
+        supports_continuation = True
+
+        def synthesize(self, req: SynthesisRequest) -> SynthesisResult:
+            seen_requests.append(req)
+            return SynthesisResult(samples=_sine(0.5, sr), sample_rate=sr, meta={"engine": "voxcpm2"})
+
+    with patch.object(velora.models, "ensure_loaded", return_value=_FakeVox()), patch.object(ffmpeg, "ffmpeg_available", return_value=False):
+        result = velora.generation.synthesize(
+            SpeechRequest(
+                text="[whispering] Stay quiet for a moment. [angry] Now wake up!",
+                model_id="voxcpm2",
+                emotion="neutral",
+                auto_master=False,
+                trim_silence=False,
+            )
+        )
+
+    assert len(seen_requests) == 2
+    assert seen_requests[0].emotion == "whispering"
+    assert seen_requests[1].emotion == "angry"
+    # Emotion changed, so Segment 2 must NOT use continuation (which locks old whisper)
+    assert seen_requests[1].prompt_audio is None
+    assert seen_requests[1].reference_audio is not None
+    stored = velora.generation.get_asset(result["id"])
+    assert stored["meta"]["anchor_mode"] == "reference"
+
+
+def test_voxcpm_control_prompt_continuation_and_cfg_honesty(tmp_path: Path) -> None:
     sr = 16000
     ref = tmp_path / "ref.wav"
+    prompt = tmp_path / "prompt.wav"
     ref.write_bytes(b"RIFF")
+    prompt.write_bytes(b"RIFF")
     calls: list[dict] = []
 
     class _FakeModel:
@@ -123,7 +202,7 @@ def test_voxcpm_control_prompt_is_concise_deduped_and_boosts_cfg(tmp_path: Path)
     adapter._loaded = True
 
     instr = build_instruction(emotion="whispering", intensity=0.7)
-    # 1. With reference audio + whispering, default cfg_value boosts to 2.5 and text has space after ')'
+    # 1. With reference audio + whispering, cfg_value stays honest at 2.0 (no hidden bump)
     adapter.synthesize(
         SynthesisRequest(
             text="Hello world.",
@@ -136,26 +215,48 @@ def test_voxcpm_control_prompt_is_concise_deduped_and_boosts_cfg(tmp_path: Path)
     )
     assert calls[0]["text"].startswith("(")
     assert ") Hello world." in calls[0]["text"]
-    assert calls[0]["text"].lower().count("whisper") >= 1
     assert not calls[0]["text"].startswith("(whispering, whispering")
-    assert calls[0]["cfg_value"] == 2.5
+    assert calls[0]["cfg_value"] == 2.0
+    assert calls[0]["reference_wav_path"] == str(ref)
+    assert "prompt_wav_path" not in calls[0]
 
-    # 2. Without reference audio + calm, default cfg_value boosts to 2.2
-    calm_instr = build_instruction(emotion="calm", intensity=0.7)
+    # 2. Combined ref_continuation omits (control) prefix per upstream CLI rules
     adapter.synthesize(
         SynthesisRequest(
-            text="Stay grounded.",
+            text="Second sentence.",
             language="en",
-            emotion="calm",
-            instruction=calm_instr,
+            emotion="whispering",
+            instruction=instr,
+            reference_audio=str(ref),
+            prompt_audio=str(prompt),
+            prompt_text="First sentence. ",
             cfg_value=2.0,
         )
     )
-    assert calls[1]["text"].startswith("(calm,")
-    assert ") Stay grounded." in calls[1]["text"]
-    assert calls[1]["cfg_value"] == 2.2
+    assert calls[1]["text"] == "Second sentence."
+    assert calls[1]["reference_wav_path"] == str(ref)
+    assert calls[1]["prompt_wav_path"] == str(prompt)
+    assert calls[1]["prompt_text"] == "First sentence. "
+    assert calls[1]["cfg_value"] == 2.0
 
-    # 3. Explicit custom cfg_value is respected
+    # 3. Continuation-only omits reference_wav_path and (control) prefix
+    adapter.synthesize(
+        SynthesisRequest(
+            text="Third sentence.",
+            language="en",
+            emotion="calm",
+            instruction=build_instruction(emotion="calm", intensity=0.7),
+            prompt_audio=str(prompt),
+            prompt_text="First sentence. ",
+            cfg_value=2.0,
+        )
+    )
+    assert calls[2]["text"] == "Third sentence."
+    assert "reference_wav_path" not in calls[2]
+    assert calls[2]["prompt_wav_path"] == str(prompt)
+    assert calls[2]["prompt_text"] == "First sentence. "
+
+    # 4. Explicit custom cfg_value is respected
     adapter.synthesize(
         SynthesisRequest(
             text="Custom.",
@@ -166,4 +267,4 @@ def test_voxcpm_control_prompt_is_concise_deduped_and_boosts_cfg(tmp_path: Path)
             cfg_value=3.0,
         )
     )
-    assert calls[2]["cfg_value"] == 3.0
+    assert calls[3]["cfg_value"] == 3.0

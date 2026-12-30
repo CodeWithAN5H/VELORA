@@ -75,6 +75,11 @@ def _seed_torch(seed: int) -> None:
 
 
 class VoxCPMAdapter(ModelAdapter):
+    # Supports prompt_wav_path + prompt_text continuation (optionally combined
+    # with reference_wav_path) so multi-segment speech preserves both voice
+    # identity and vocal delivery (e.g. whispering, calm) across segments.
+    supports_continuation = True
+
     def __init__(self, spec, model_dir: Path, device: str = "auto"):
         super().__init__(spec, model_dir, device=device)
         self._model = None
@@ -183,35 +188,39 @@ class VoxCPMAdapter(ModelAdapter):
         if request.reference_audio:
             caps.require("zero_shot_cloning")
 
+        has_continuation = bool(request.prompt_audio and request.prompt_text)
         text = request.text
-        control_parts: list[str] = []
-        instruction_text = (request.instruction or "").strip() if caps.style_instructions else ""
-        if request.emotion and request.emotion != "neutral" and caps.emotion_control:
-            # Avoid duplicating the emotion keyword when build_instruction() already included it.
-            em_low = request.emotion.strip().lower()
-            em_stem = em_low[:-3] if em_low.endswith("ing") and len(em_low) > 5 else em_low
-            if not instruction_text or (em_low not in instruction_text.lower() and em_stem not in instruction_text.lower()):
-                control_parts.append(request.emotion)
-        if instruction_text:
-            control_parts.append(instruction_text)
-        has_style_control = bool(control_parts)
-        if has_style_control:
-            # Official VoxCPM2 format: "(control description) target text"
-            text = f"({', '.join(control_parts)}) {text}"
+        if not has_continuation:
+            control_parts: list[str] = []
+            instruction_text = (request.instruction or "").strip() if caps.style_instructions else ""
+            if request.emotion and request.emotion != "neutral" and caps.emotion_control:
+                # Avoid duplicating the emotion keyword when build_instruction() already included it.
+                em_low = request.emotion.strip().lower()
+                em_stem = em_low[:-3] if em_low.endswith("ing") and len(em_low) > 5 else em_low
+                if not instruction_text or (em_low not in instruction_text.lower() and em_stem not in instruction_text.lower()):
+                    control_parts.append(request.emotion)
+            if instruction_text:
+                control_parts.append(instruction_text)
+            if control_parts:
+                # Official VoxCPM2 format: "(control description) target text"
+                text = f"({', '.join(control_parts)}) {text}"
 
-        cfg_val = float(request.cfg_value)
-        if has_style_control and abs(cfg_val - 2.0) < 1e-3:
-            # Stronger guidance helps style instructions (e.g. whispering, calm)
-            # stick consistently, especially alongside reference_wav_path.
-            cfg_val = 2.5 if request.reference_audio else 2.2
-
-        kwargs = {
+        # Respect the requested cfg_value directly without hidden per-segment jumps.
+        # Upstream VoxCPM2 docs recommend 2.0 as the default; empirical comparison
+        # showed hidden bumps (2.2 / 2.5) did not prevent ref-only style loss.
+        kwargs: dict = {
             "text": text,
-            "cfg_value": cfg_val,
+            "cfg_value": float(request.cfg_value),
             "inference_timesteps": int(request.inference_timesteps),
         }
         if request.reference_audio:
             kwargs["reference_wav_path"] = str(request.reference_audio)
+        if has_continuation:
+            # Per upstream voxcpm/cli.py, --control must not be combined with
+            # prompt_text/prompt_wav_path; continuation inherits Segment 1's
+            # exact timbre, breathiness, whisper, and prosody automatically.
+            kwargs["prompt_wav_path"] = str(request.prompt_audio)
+            kwargs["prompt_text"] = str(request.prompt_text)
         sample_rate = int(getattr(self._model, "tts_model", self._model).sample_rate)
         # Upstream voxcpm.generate() has no seed kwarg; seed PyTorch directly
         # and vary seed across retries so an abrupt cutoff is not repeated.

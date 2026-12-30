@@ -109,6 +109,8 @@ class SynthesisRequest:
     language: str = "en"
     reference_audio: str | None = None
     reference_text: str | None = None
+    prompt_audio: str | None = None
+    prompt_text: str | None = None
     builtin_voice: str | None = None
     emotion: str = "neutral"
     instruction: str | None = None
